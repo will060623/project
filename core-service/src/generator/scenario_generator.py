@@ -32,10 +32,61 @@ class ScenarioGenerator:
             self.templates = None
 
     def _load_local_llm(self, model_path: str):
-        """로컬 LLM 로드 (Llama/Mistral)"""
-        # TODO: 실제 LLM 로딩은 나중에 구현
-        logger.info(f"Loading LLM from {model_path}")
-        raise NotImplementedError("LLM loading not yet implemented")
+        """
+        로컬 LLM 로드 (Llama/Mistral)
+
+        Args:
+            model_path: 모델 디렉토리 경로 또는 HuggingFace 모델 ID
+
+        Returns:
+            {'model': AutoModelForCausalLM, 'tokenizer': AutoTokenizer} 딕셔너리
+
+        Raises:
+            GenerationError: 모델 로드 실패 시
+        """
+        try:
+            from transformers import AutoModelForCausalLM, AutoTokenizer
+            import torch
+
+            logger.info(f"Loading LLM from {model_path}")
+
+            # Tokenizer 로드
+            tokenizer = AutoTokenizer.from_pretrained(
+                model_path,
+                trust_remote_code=False
+            )
+
+            # 패딩 토큰 설정 (없으면 eos_token 사용)
+            if tokenizer.pad_token is None:
+                tokenizer.pad_token = tokenizer.eos_token
+
+            # Model 로드
+            model = AutoModelForCausalLM.from_pretrained(
+                model_path,
+                device_map="auto",
+                torch_dtype=torch.float16,
+                low_cpu_mem_usage=True,
+                trust_remote_code=False
+            )
+
+            logger.info(f"LLM loaded successfully: {model.config.model_type}")
+            logger.info(f"Model device: {model.device}")
+            logger.info(f"Model dtype: {model.dtype}")
+
+            return {
+                'model': model,
+                'tokenizer': tokenizer
+            }
+
+        except ImportError as e:
+            logger.error(f"Required libraries not installed: {e}")
+            raise GenerationError(f"LLM dependencies missing: {e}")
+        except OSError as e:
+            logger.error(f"Model not found at {model_path}: {e}")
+            raise GenerationError(f"Model not found: {e}")
+        except Exception as e:
+            logger.error(f"Failed to load LLM: {e}")
+            raise GenerationError(f"LLM loading failed: {e}")
 
     def _load_templates(self, template_dir: Optional[str] = None) -> dict:
         """

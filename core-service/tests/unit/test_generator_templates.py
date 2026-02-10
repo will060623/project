@@ -115,9 +115,11 @@ class TestTemplateLoading:
         # use_mock=False이고 model_path가 있으면 _load_local_llm이 호출되고 실패함
         # 하지만 templates는 llm 로드 후에 로드되므로, llm 로드 실패로 인해 templates는 로드되지 않음
 
-        # 이 테스트는 실제로 NotImplementedError가 발생할 것임 (LLM 로드 미구현)
-        with pytest.raises(NotImplementedError):
+        # LLM 로더가 구현되었으므로 GenerationError가 발생함 (모델을 찾을 수 없음)
+        with pytest.raises(GenerationError) as exc_info:
             ScenarioGenerator(model_path="fake/path", use_mock=False)
+
+        assert "not found" in str(exc_info.value).lower()
 
     def test_templates_not_loaded_with_mock(self):
         """Mock 모드에서는 템플릿이 로드되지 않음"""
