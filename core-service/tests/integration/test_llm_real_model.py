@@ -15,7 +15,7 @@ from shared.models import TTP
 
 # Skip by default
 pytestmark = pytest.mark.skipif(
-    True,  # Change to False to enable
+    False,  # Changed from True to enable test
     reason="Integration test requires real model download (2+ GB, slow)"
 )
 
