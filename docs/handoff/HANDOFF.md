@@ -284,7 +284,7 @@ class ScenarioGenerator:
 
 ### Task 2.5.7: Integration Testing ✓
 
-**Status:** COMPLETE (Commit: TBD)
+**Status:** COMPLETE (Commit: 93fcfcc)
 
 **Goal:** End-to-end test with a real (small) LLM model.
 
@@ -661,7 +661,7 @@ class ScenarioGenerator:
   - [x] Add error handling
   - [x] Add tests (9 tests)
   - [x] Update integration test in test_generator_llm_generator.py
-- [x] Task 2.5.7: Integration test ✓ (Commit: TBD)
+- [x] Task 2.5.7: Integration test ✓ (Commit: 93fcfcc)
   - [x] Create test_llm_real_model.py
   - [x] Create integration README
   - [x] Document usage
@@ -858,7 +858,7 @@ Since the LLM integration is complete, consider:
 - ✅ Task 2.5.4: Prompt Builder (Commit: dc70664)
 - ✅ Task 2.5.5: LLM Generator (Commit: 11343f0)
 - ✅ Task 2.5.6: YAML Parser (Commit: 11a4420)
-- ✅ Task 2.5.7: Integration Testing (Commit: TBD)
+- ✅ Task 2.5.7: Integration Testing (Commit: 93fcfcc)
 
 **Remaining:** 0/7 tasks (0%)
 
