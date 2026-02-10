@@ -46,6 +46,14 @@ class AtomicTest:
     timeout: int = 60
 
 @dataclass
+class Scenario:
+    """공격 시나리오"""
+    name: str
+    description: str
+    objective: str
+    steps: List[AttackStep]
+
+@dataclass
 class TestResult:
     """개별 테스트 결과"""
     technique: str
