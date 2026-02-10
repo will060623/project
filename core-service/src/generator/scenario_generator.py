@@ -148,6 +148,58 @@ class ScenarioGenerator:
             logger.error(f"Unexpected error loading templates: {e}")
             raise GenerationError(f"Template loading failed: {e}")
 
+    def _build_prompt(self, objective: str, ttps: List[TTP], num_steps: int) -> str:
+        """
+        LLM 프롬프트 생성
+
+        Args:
+            objective: 공격 목표
+            ttps: 사용 가능한 TTP 목록
+            num_steps: 생성할 시나리오 단계 수
+
+        Returns:
+            완성된 프롬프트 문자열
+
+        Raises:
+            GenerationError: 템플릿이 로드되지 않은 경우
+        """
+        if not self.templates:
+            raise GenerationError("Templates not loaded. Initialize with model_path first.")
+
+        system_prompt = self.templates['system_prompt']
+        few_shot_examples = self.templates['few_shot_examples']
+
+        # TTP 리스트 포맷팅 (최대 20개로 제한)
+        ttp_list = "\n".join([
+            f"- {ttp.technique_id}: {ttp.name} (Tactic: {', '.join(ttp.tactics)})"
+            for ttp in ttps[:20]
+        ])
+
+        logger.debug(f"Building prompt with {len(ttps[:20])} TTPs")
+
+        # 프롬프트 조합
+        prompt = f"""{system_prompt}
+
+{few_shot_examples}
+
+## New Task
+
+Objective: {objective}
+Number of steps: {num_steps}
+
+Available TTPs:
+{ttp_list}
+
+Generate a YAML scenario following the ATT&CK kill chain. Each step should include:
+- stage: The attack stage (Initial Access, Execution, etc.)
+- ttp: The technique ID (T1059.001)
+- description: What happens in this step
+
+Output only valid YAML, no additional text."""
+
+        logger.info(f"Prompt built: {len(prompt)} characters")
+        return prompt
+
     def generate_scenario(
         self,
         objective: str,
