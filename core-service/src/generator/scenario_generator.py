@@ -200,6 +200,76 @@ Output only valid YAML, no additional text."""
         logger.info(f"Prompt built: {len(prompt)} characters")
         return prompt
 
+    def _generate_with_llm(self, prompt: str) -> str:
+        """
+        LLM을 사용하여 텍스트 생성
+
+        Args:
+            prompt: 생성에 사용할 프롬프트
+
+        Returns:
+            생성된 텍스트 (프롬프트 제외)
+
+        Raises:
+            GenerationError: LLM이 로드되지 않았거나 생성 실패 시
+        """
+        if not self.llm:
+            raise GenerationError("LLM not loaded. Initialize with model_path first.")
+
+        try:
+            tokenizer = self.llm['tokenizer']
+            model = self.llm['model']
+
+            logger.debug(f"Generating with prompt length: {len(prompt)} characters")
+
+            # 입력 토큰화
+            inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+
+            logger.debug(f"Input tokens: {inputs['input_ids'].shape[1]}")
+
+            # 텍스트 생성
+            outputs = model.generate(
+                **inputs,
+                max_new_tokens=1024,
+                temperature=0.7,
+                top_p=0.9,
+                do_sample=True,
+                pad_token_id=tokenizer.pad_token_id if tokenizer.pad_token_id else tokenizer.eos_token_id
+            )
+
+            # 디코딩
+            full_response = tokenizer.decode(outputs[0], skip_special_tokens=True)
+
+            # 프롬프트 제거 (생성된 부분만 추출)
+            response = full_response[len(prompt):].strip()
+
+            logger.info(f"Generated {len(response)} characters (input: {len(prompt)}, output: {len(full_response)})")
+            logger.debug(f"Response preview: {response[:200]}...")
+
+            return response
+
+        except Exception as e:
+            logger.error(f"LLM generation failed: {e}")
+            raise GenerationError(f"Generation failed: {e}")
+
+    def _parse_llm_response(self, response: str) -> Scenario:
+        """
+        LLM 응답을 파싱하여 Scenario 객체 생성
+
+        Args:
+            response: LLM이 생성한 YAML 텍스트
+
+        Returns:
+            파싱된 Scenario 객체
+
+        Raises:
+            GenerationError: 파싱 실패 시
+
+        Note:
+            이 메서드는 Task 2.5.6에서 구현 예정
+        """
+        raise NotImplementedError("YAML parsing not yet implemented (Task 2.5.6)")
+
     def generate_scenario(
         self,
         objective: str,
@@ -231,11 +301,19 @@ Output only valid YAML, no additional text."""
 
         logger.info(f"Generating scenario: objective='{objective}', num_steps={num_steps}, ttps_count={len(ttps)}")
 
+        # Mock 모드
         if self.use_mock:
             return self._generate_mock_scenario(objective, ttps, num_steps)
 
-        # TODO: 실제 LLM 생성 로직
-        raise NotImplementedError("LLM generation not yet implemented")
+        # 실제 LLM 경로
+        prompt = self._build_prompt(objective, ttps, num_steps)
+        response = self._generate_with_llm(prompt)
+        scenario = self._parse_llm_response(response)
+
+        if not self.validate_scenario(scenario):
+            raise GenerationError("Generated scenario is invalid")
+
+        return scenario
 
     def _generate_mock_scenario(
         self,
