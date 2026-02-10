@@ -1,8 +1,9 @@
 # LLM Integration Handoff Document
 
 **Date:** 2026-02-10
-**Current Status:** Task 2.5.1 Complete, Tasks 2.5.2-2.5.7 Pending
-**Context Budget Used:** 84.3k / 200k (42%)
+**Current Status:** Tasks 2.5.1-2.5.3 Complete, Tasks 2.5.4-2.5.7 Pending
+**Context Budget Used:** 55.7k / 200k (28%)
+**Last Updated:** 2026-02-10 (Session 2)
 
 ---
 
@@ -43,9 +44,101 @@ Complete the LLM integration for the Scenario Generator to enable real attack sc
 
 ---
 
+### Task 2.5.2: Prompt Template System ✓
+
+**Status:** COMPLETE (Commit: 18fde40)
+
+**What was done:**
+- Created template directory: `core-service/src/generator/templates/`
+- Created `system_prompt.txt` with:
+  - Role definition (cybersecurity expert)
+  - Task description (MITRE ATT&CK scenario generation)
+  - Format requirements (YAML only output)
+  - Kill chain order specification
+- Created `few_shot_examples.yaml` with 3 examples:
+  - Example 1: Corporate Ransomware Campaign (7 steps)
+  - Example 2: Sensitive Data Theft Operation (7 steps)
+  - Example 3: Network Compromise and Lateral Spread (6 steps)
+- Implemented `_load_templates()` method with:
+  - YAML parsing using `yaml.safe_load()`
+  - UTF-8 encoding support
+  - Error handling for missing files, invalid YAML
+  - Support for custom template directories
+- Updated `__init__()` to load templates when model_path is provided
+- Created `test_generator_templates.py` with 8 tests
+
+**What worked:**
+- Template-based prompt system allows easy iteration
+- YAML format for examples is clean and maintainable
+- Custom directory support enables testing without touching production templates
+- UTF-8 encoding handles Korean comments in code
+
+**What didn't work:**
+- N/A - Implementation went smoothly
+
+**Files created:**
+- `core-service/src/generator/templates/system_prompt.txt`
+- `core-service/src/generator/templates/few_shot_examples.yaml`
+- `core-service/tests/unit/test_generator_templates.py`
+
+**Files modified:**
+- `core-service/src/generator/scenario_generator.py` (+59 lines)
+
+**Tests:** 8 new tests, all passing (33 total)
+
+---
+
+### Task 2.5.3: LLM Loader Implementation ✓
+
+**Status:** COMPLETE (Commit: 9a417dd)
+
+**What was done:**
+- Implemented `_load_local_llm()` method with:
+  - `AutoTokenizer.from_pretrained()` for tokenizer loading
+  - `AutoModelForCausalLM.from_pretrained()` for model loading
+  - Automatic pad_token configuration (uses eos_token if missing)
+  - Optimization settings: device_map="auto", torch.float16, low_cpu_mem_usage=True
+  - Security: trust_remote_code=False (prevents arbitrary code execution)
+- Error handling for:
+  - ImportError (transformers not installed)
+  - OSError (model file not found)
+  - Generic exceptions (CUDA OOM, etc.)
+- Created `test_generator_llm_loader.py` with 9 tests using mocks
+- Updated `test_generator_templates.py` to expect GenerationError instead of NotImplementedError
+
+**What worked:**
+- Mock-based testing allows full coverage without downloading models
+- transformers library handles both local paths and HuggingFace model IDs
+- device_map="auto" automatically selects best device (GPU/CPU)
+- torch.float16 reduces memory usage significantly
+- Comprehensive error messages help debug issues
+
+**What didn't work:**
+- Initial test failure: Had to patch `transformers.AutoTokenizer` instead of `src.generator.scenario_generator.AutoTokenizer`
+  - **Solution:** Import happens inside function, so patch the original module
+- Test expected NotImplementedError but got GenerationError after implementation
+  - **Solution:** Updated test to expect GenerationError with "not found" message
+
+**Files created:**
+- `core-service/tests/unit/test_generator_llm_loader.py`
+
+**Files modified:**
+- `core-service/src/generator/scenario_generator.py` (+54 lines)
+- `core-service/tests/unit/test_generator_templates.py` (updated 1 test)
+
+**Tests:** 9 new tests, all passing (42 total)
+
+**Key learnings:**
+- When mocking functions imported inside other functions, patch at the source module level
+- Real model loading will be SLOW (minutes) and HEAVY (2-10+ GB)
+- Always use mock mode for unit tests
+- trust_remote_code=False is critical for security
+
+---
+
 ## 🔄 What Needs To Be Done
 
-### Task 2.5.2: Prompt Template System
+### Task 2.5.4: Prompt Builder Implementation (NEXT)
 
 **Goal:** Create a template system for LLM prompts with system instructions and few-shot examples.
 
@@ -151,13 +244,19 @@ Complete the LLM integration for the Scenario Generator to enable real attack sc
 
 ---
 
-### Task 2.5.4: Prompt Builder Implementation
+### Task 2.5.4: Prompt Builder Implementation ⏳ (NEXT)
 
 **Goal:** Implement `_build_prompt()` to construct prompts from templates and TTPs.
 
+**Status:** NOT STARTED
+
+**Why this task:**
+This method combines the system prompt, few-shot examples, and user input (objective + TTPs) into a complete LLM prompt. It's the bridge between our templates and the LLM.
+
 **Implementation Steps:**
 
-1. **Implement `_build_prompt()`:**
+1. **Implement `_build_prompt()` in scenario_generator.py:**
+   Add this method after `_load_templates()` (around line 150)
    ```python
    def _build_prompt(self, objective: str, ttps: List[TTP], num_steps: int) -> str:
        system_prompt = self.templates['system_prompt']
@@ -383,22 +482,29 @@ Output only valid YAML, no additional text.
 
 ### ScenarioGenerator Class (scenario_generator.py)
 
-**Current Methods:**
+**Current Status:** 191 lines
+
+**Implemented Methods:**
 ```python
-__init__(model_path, use_mock)           # ✓ Basic implementation
-_load_local_llm(model_path)             # ⚠️ TODO: Real implementation
-generate_scenario(objective, ttps, num_steps)  # ✓ Mock only
-_generate_mock_scenario(...)            # ✓ Complete
-validate_scenario(scenario)             # ✓ Complete (basic)
+__init__(model_path, use_mock)           # ✓ Complete (loads LLM + templates)
+_load_local_llm(model_path)             # ✓ Complete (lines 34-89)
+_load_templates(template_dir)           # ✓ Complete (lines 91-149)
+generate_scenario(objective, ttps, num_steps)  # ⚠️ Mock only (lines 151-186)
+_generate_mock_scenario(...)            # ✓ Complete (lines 188-215)
+validate_scenario(scenario)             # ✓ Complete (lines 217-244)
 ```
 
-**Missing Methods:**
+**Missing Methods (Need Implementation):**
 ```python
-_load_templates(template_dir)           # ❌ Not implemented
-_build_prompt(objective, ttps, num_steps)  # ❌ Not implemented
-_generate_with_llm(prompt)              # ❌ Not implemented
-_parse_llm_response(response)           # ❌ Not implemented
+_build_prompt(objective, ttps, num_steps)  # ❌ Not implemented (Task 2.5.4)
+_generate_with_llm(prompt)              # ❌ Not implemented (Task 2.5.5)
+_parse_llm_response(response)           # ❌ Not implemented (Task 2.5.6)
 ```
+
+**Current Flow:**
+1. `__init__()` → loads LLM and templates (if not mock mode)
+2. `generate_scenario()` → currently only calls `_generate_mock_scenario()`
+3. Need to add: prompt building → LLM generation → YAML parsing
 
 ---
 
@@ -449,19 +555,19 @@ _parse_llm_response(response)           # ❌ Not implemented
 
 ## 📋 TODO Checklist
 
-- [ ] Task 2.5.2: Prompt template system
-  - [ ] Create templates directory
-  - [ ] Write system_prompt.txt
-  - [ ] Write few_shot_examples.yaml
-  - [ ] Implement _load_templates()
-  - [ ] Add tests
+- [x] Task 2.5.2: Prompt template system ✓
+  - [x] Create templates directory
+  - [x] Write system_prompt.txt
+  - [x] Write few_shot_examples.yaml
+  - [x] Implement _load_templates()
+  - [x] Add tests (8 tests)
 
-- [ ] Task 2.5.3: LLM loader
-  - [ ] Implement _load_local_llm()
-  - [ ] Add error handling
-  - [ ] Add tests (mock only)
+- [x] Task 2.5.3: LLM loader ✓
+  - [x] Implement _load_local_llm()
+  - [x] Add error handling
+  - [x] Add tests (9 tests, mock only)
 
-- [ ] Task 2.5.4: Prompt builder
+- [ ] Task 2.5.4: Prompt builder ⏳ NEXT
   - [ ] Implement _build_prompt()
   - [ ] Add TTP formatting
   - [ ] Add tests
@@ -490,26 +596,37 @@ _parse_llm_response(response)           # ❌ Not implemented
 
 ## 🚀 Quick Start for Next Agent
 
-1. **Load this file:** You're reading it! This is all you need.
+1. **Load this file:** You're reading it! This contains everything you need.
 
 2. **Check current state:**
    ```bash
    cd /data/cddpt/lab_project
    python -m pytest core-service/tests/unit/ -v
-   # Should see 25 tests passing
+   # Should see 42 tests passing (15 collector + 5 deps + 5 generator + 8 templates + 9 loader)
    ```
 
-3. **Start with Task 2.5.2:**
+3. **Review what's been done:**
    ```bash
-   mkdir -p core-service/src/generator/templates
-   # Follow Task 2.5.2 steps above
+   git log --oneline -5
+   # Should see:
+   # 9a417dd feat(generator): implement LLM loader with transformers
+   # 18fde40 feat(generator): implement prompt template system
+   # 749159e docs: add LLM integration handoff document
    ```
 
-4. **Use TDD:** Write tests first, watch them fail, then implement.
+4. **Start with Task 2.5.4 (Prompt Builder):**
+   - Open `core-service/src/generator/scenario_generator.py`
+   - Add `_build_prompt()` method after `_load_templates()` (around line 150)
+   - Follow the implementation steps in Task 2.5.4 section above
+   - Create tests in `test_generator_prompt_builder.py`
 
-5. **Commit after each task:** Keep git history clean.
+5. **Use TDD:** Write tests first, watch them fail, then implement.
 
-6. **Reference architecture doc:** Lines 666-823 have full spec.
+6. **Commit after each task:** Keep git history clean with descriptive messages.
+
+7. **Reference architecture doc:** Lines 666-823 have full spec.
+
+8. **If stuck:** Check existing code patterns in `_load_templates()` and `_load_local_llm()` for style guidance.
 
 ---
 
@@ -524,6 +641,75 @@ _parse_llm_response(response)           # ❌ Not implemented
 
 ---
 
+## 🔬 Lessons Learned (Session 2)
+
+### What Worked Well ✅
+
+1. **Template System Design**
+   - Separating system prompt and few-shot examples into different files is clean
+   - YAML format for examples is easy to read and maintain
+   - Custom directory support makes testing easy
+
+2. **Testing Strategy**
+   - Mock-based testing allows 100% coverage without real models
+   - Testing error paths (ImportError, OSError) caught edge cases
+   - Patching at module level (`transformers.AutoTokenizer`) instead of function level works perfectly
+
+3. **Code Organization**
+   - Keeping all LLM logic in ScenarioGenerator is clean
+   - Error handling with GenerationError provides clear error messages
+   - Logging at INFO level helps track what's happening
+
+4. **Documentation**
+   - Three example scenarios cover different attack types well
+   - System prompt clearly defines expectations and format
+   - Comments in code explain non-obvious decisions (e.g., pad_token handling)
+
+### What Didn't Work (And How We Fixed It) ⚠️
+
+1. **Problem: Mock Patching Failed**
+   - **Issue:** Initial tests tried to patch `src.generator.scenario_generator.AutoTokenizer`
+   - **Root Cause:** Import happens inside function, not at module level
+   - **Solution:** Patch `transformers.AutoTokenizer` directly
+   - **Lesson:** Always patch at the source module when dealing with dynamic imports
+
+2. **Problem: Test Expected Wrong Exception**
+   - **Issue:** `test_templates_loaded_on_init_with_model` expected NotImplementedError but got GenerationError
+   - **Root Cause:** We implemented `_load_local_llm()`, changing behavior
+   - **Solution:** Updated test to expect GenerationError with "not found" message
+   - **Lesson:** Update tests when implementation changes behavior
+
+3. **Problem: Understanding Template Loading Flow**
+   - **Issue:** Initially unclear when templates should be loaded
+   - **Solution:** Load templates in `__init__()` only when `not use_mock and model_path`
+   - **Lesson:** Templates are only needed for real LLM, not mock mode
+
+### What to Watch Out For ⚡
+
+1. **Real Model Loading**
+   - Will be VERY slow (2-10 minutes first time)
+   - Requires 2-10+ GB disk space
+   - May need GPU for reasonable performance
+   - Use TinyLlama-1.1B for testing (smallest viable option)
+
+2. **YAML Parsing**
+   - LLMs don't always output perfect YAML
+   - May include markdown code blocks (```yaml)
+   - May add extra text before/after YAML
+   - Need robust extraction and error handling
+
+3. **Prompt Engineering**
+   - Quality of generated scenarios depends heavily on prompt quality
+   - May need iteration to get good results
+   - Few-shot examples are critical for teaching format
+
+4. **Device Compatibility**
+   - device_map="auto" works but may fail on some systems
+   - torch.float16 may not work on CPU (need fallback to float32)
+   - Some models require specific transformers versions
+
+---
+
 ## 📞 Questions?
 
 If anything is unclear:
@@ -534,7 +720,40 @@ If anything is unclear:
 
 ---
 
-**Last Updated:** 2026-02-10
-**Next Task:** 2.5.2 - Prompt Template System
+## 📊 Progress Summary
+
+**Completed:** 3/6 tasks (50%)
+- ✅ Task 2.5.1: LLM Dependencies (Commit: 592deca)
+- ✅ Task 2.5.2: Prompt Template System (Commit: 18fde40)
+- ✅ Task 2.5.3: LLM Loader (Commit: 9a417dd)
+
+**Remaining:** 3/6 tasks (50%)
+- ⏳ Task 2.5.4: Prompt Builder (~30 min)
+- ⏳ Task 2.5.5: LLM Generator (~45 min)
+- ⏳ Task 2.5.6: YAML Parser (~30 min)
+- ⏳ Task 2.5.7: Integration Testing (~30 min, optional)
+
+**Total Time Estimate:** 2-3 hours for remaining tasks
+
+**Test Coverage:**
+- Current: 42/42 tests passing
+- After Task 2.5.4: ~48 tests (add ~6 for prompt builder)
+- After Task 2.5.5: ~54 tests (add ~6 for LLM generator)
+- After Task 2.5.6: ~60 tests (add ~6 for YAML parser)
+
+---
+
+## 🎯 Critical Success Factors
+
+1. **Keep mock mode working** - Don't break existing tests
+2. **Test with mocks only** - Real LLM is too slow for unit tests
+3. **Follow existing patterns** - Look at `_load_templates()` for style
+4. **Commit after each task** - Keep git history clean
+5. **TDD approach** - Write tests first, then implementation
+
+---
+
+**Last Updated:** 2026-02-10 (Session 2)
+**Next Task:** 2.5.4 - Prompt Builder Implementation
 **Estimated Time:** 2-3 hours for all remaining tasks
 **Good luck! 🎯**
