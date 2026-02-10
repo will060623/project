@@ -167,6 +167,7 @@ class TestLLMGenerator:
     def test_generate_scenario_with_real_llm_flow(self):
         """generate_scenario가 실제 LLM 플로우를 사용하는지 테스트"""
         from shared.models import TTP
+        from unittest.mock import patch
 
         generator = ScenarioGenerator(use_mock=False)
 
@@ -189,22 +190,27 @@ class TestLLMGenerator:
             )
         ]
 
-        # Mock LLM 생성
-        mock_inputs = Mock()
-        mock_inputs_on_device = {'input_ids': torch.tensor([[1, 2, 3]])}
-        mock_inputs.to.return_value = mock_inputs_on_device
+        # LLM이 유효한 YAML을 반환한다고 가정
+        yaml_response = """
+name: Mock Generated Scenario
+description: A test scenario
+objective: test attack
+steps:
+  - stage: execution
+    ttp: T1059
+    description: Execute malicious code
+"""
 
-        self.mock_tokenizer.return_value = mock_inputs
-        self.mock_tokenizer.pad_token_id = 0
-        self.mock_model.generate.return_value = torch.tensor([[1, 2, 3, 4, 5]])
-        self.mock_tokenizer.decode.return_value = "System promptExamples\n\nGenerated content"
+        # _generate_with_llm을 직접 mock하여 YAML 반환
+        with patch.object(generator, '_generate_with_llm', return_value=yaml_response):
+            # 실행 - 이제 성공해야 함
+            scenario = generator.generate_scenario("test attack", ttps, num_steps=3)
 
-        # _parse_llm_response가 NotImplementedError를 발생시킬 것으로 예상
-        with pytest.raises(NotImplementedError) as exc_info:
-            generator.generate_scenario("test attack", ttps, num_steps=3)
-
-        # _generate_with_llm이 호출되었는지 확인
-        self.mock_model.generate.assert_called_once()
-
-        # 올바른 에러 메시지 확인
-        assert "YAML parsing not yet implemented" in str(exc_info.value)
+        # 검증
+        assert scenario.name == "Mock Generated Scenario"
+        assert scenario.description == "A test scenario"
+        assert scenario.objective == "test attack"
+        assert len(scenario.steps) == 1
+        assert scenario.steps[0].stage == "execution"
+        assert scenario.steps[0].ttp_id == "T1059"
+        assert scenario.steps[0].description == "Execute malicious code"

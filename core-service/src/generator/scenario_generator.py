@@ -264,11 +264,77 @@ Output only valid YAML, no additional text."""
 
         Raises:
             GenerationError: 파싱 실패 시
-
-        Note:
-            이 메서드는 Task 2.5.6에서 구현 예정
         """
-        raise NotImplementedError("YAML parsing not yet implemented (Task 2.5.6)")
+        try:
+            import yaml
+
+            logger.debug(f"Parsing response: {response[:100]}...")
+
+            # YAML 추출 (마크다운 코드 블록 제거)
+            yaml_content = response
+
+            # ```yaml ... ``` 블록이 있으면 추출
+            if '```yaml' in response:
+                yaml_start = response.find('```yaml') + 7
+                yaml_end = response.find('```', yaml_start)
+                if yaml_end != -1:
+                    yaml_content = response[yaml_start:yaml_end].strip()
+                    logger.debug("Extracted YAML from markdown block")
+
+            # ``` ... ``` 블록이 있으면 추출 (언어 지정 없는 경우)
+            elif '```' in response:
+                yaml_start = response.find('```') + 3
+                yaml_end = response.find('```', yaml_start)
+                if yaml_end != -1:
+                    yaml_content = response[yaml_start:yaml_end].strip()
+                    logger.debug("Extracted YAML from generic code block")
+
+            # YAML 파싱
+            data = yaml.safe_load(yaml_content)
+
+            if not isinstance(data, dict):
+                raise GenerationError(f"Invalid YAML structure: expected dict, got {type(data)}")
+
+            # Steps 추출 및 검증
+            steps_data = data.get('steps', [])
+            if not steps_data:
+                raise GenerationError("No steps found in generated scenario")
+
+            steps = []
+            for idx, step_dict in enumerate(steps_data):
+                if not isinstance(step_dict, dict):
+                    logger.warning(f"Step {idx} is not a dict, skipping: {step_dict}")
+                    continue
+
+                step = AttackStep(
+                    stage=step_dict.get('stage', 'execution'),
+                    ttp_id=step_dict.get('ttp', 'T0000'),
+                    description=step_dict.get('description', 'No description')
+                )
+                steps.append(step)
+
+            if not steps:
+                raise GenerationError("No valid steps found in generated scenario")
+
+            # Scenario 객체 생성
+            scenario = Scenario(
+                name=data.get('name', 'Generated Scenario'),
+                description=data.get('description', 'LLM-generated attack scenario'),
+                objective=data.get('objective', ''),
+                steps=steps
+            )
+
+            logger.info(f"Parsed scenario: '{scenario.name}' with {len(steps)} steps")
+            return scenario
+
+        except yaml.YAMLError as e:
+            logger.error(f"YAML parsing failed: {e}")
+            logger.debug(f"Failed YAML content: {response[:500]}")
+            raise GenerationError(f"Invalid YAML: {e}")
+        except Exception as e:
+            logger.error(f"Response parsing failed: {e}")
+            logger.debug(f"Failed response: {response[:500]}")
+            raise GenerationError(f"Parsing failed: {e}")
 
     def generate_scenario(
         self,
