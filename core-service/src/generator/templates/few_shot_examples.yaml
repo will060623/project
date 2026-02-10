@@ -1,0 +1,80 @@
+# Example 1: Ransomware Attack
+example_1: |
+  name: Corporate Ransomware Campaign
+  description: Multi-stage ransomware attack targeting corporate networks
+  objective: Deploy ransomware and demand payment
+  steps:
+    - stage: initial-access
+      ttp: T1566.001
+      description: Phishing email with malicious attachment sent to employees
+    - stage: execution
+      ttp: T1059.001
+      description: PowerShell executes payload from the attachment
+    - stage: persistence
+      ttp: T1547.001
+      description: Registry Run key created to maintain persistence across reboots
+    - stage: privilege-escalation
+      ttp: T1055
+      description: Process injection into high-privilege system process
+    - stage: defense-evasion
+      ttp: T1070.004
+      description: Delete event logs and clear command history
+    - stage: discovery
+      ttp: T1083
+      description: Enumerate file shares and directories for valuable data
+    - stage: impact
+      ttp: T1486
+      description: Encrypt files using ransomware and display ransom note
+
+# Example 2: Data Exfiltration
+example_2: |
+  name: Sensitive Data Theft Operation
+  description: Targeted attack to steal intellectual property
+  objective: Exfiltrate sensitive corporate data
+  steps:
+    - stage: initial-access
+      ttp: T1190
+      description: Exploit public-facing web application vulnerability
+    - stage: execution
+      ttp: T1059.003
+      description: Execute command shell to establish foothold
+    - stage: persistence
+      ttp: T1053.005
+      description: Create scheduled task for persistence
+    - stage: credential-access
+      ttp: T1003.001
+      description: Dump credentials from LSASS memory
+    - stage: discovery
+      ttp: T1135
+      description: Scan network for shared drives and sensitive data
+    - stage: collection
+      ttp: T1560.001
+      description: Archive collected data into compressed file
+    - stage: exfiltration
+      ttp: T1041
+      description: Exfiltrate archived data over C2 channel
+
+# Example 3: Lateral Movement Attack
+example_3: |
+  name: Network Compromise and Lateral Spread
+  description: Attack spreading across internal network
+  objective: Compromise multiple systems in the network
+  steps:
+    - stage: initial-access
+      ttp: T1078
+      description: Use valid credentials obtained from previous compromise
+    - stage: discovery
+      ttp: T1018
+      description: Enumerate remote systems on the network
+    - stage: lateral-movement
+      ttp: T1021.001
+      description: Move laterally using Remote Desktop Protocol
+    - stage: credential-access
+      ttp: T1555
+      description: Extract credentials from password managers on compromised hosts
+    - stage: collection
+      ttp: T1005
+      description: Collect data from local system drives
+    - stage: exfiltration
+      ttp: T1567.002
+      description: Upload stolen data to cloud storage service

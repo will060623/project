@@ -26,14 +26,76 @@ class ScenarioGenerator:
 
         if not use_mock and model_path:
             self.llm = self._load_local_llm(model_path)
+            self.templates = self._load_templates()
         else:
             self.llm = None
+            self.templates = None
 
     def _load_local_llm(self, model_path: str):
         """로컬 LLM 로드 (Llama/Mistral)"""
         # TODO: 실제 LLM 로딩은 나중에 구현
         logger.info(f"Loading LLM from {model_path}")
         raise NotImplementedError("LLM loading not yet implemented")
+
+    def _load_templates(self, template_dir: Optional[str] = None) -> dict:
+        """
+        프롬프트 템플릿 로드
+
+        Args:
+            template_dir: 템플릿 디렉토리 경로 (기본값: src/generator/templates)
+
+        Returns:
+            {'system_prompt': str, 'few_shot_examples': str} 딕셔너리
+
+        Raises:
+            GenerationError: 템플릿 파일 로드 실패 시
+        """
+        import yaml
+
+        if template_dir is None:
+            # 기본 템플릿 디렉토리 경로
+            current_dir = Path(__file__).parent
+            template_dir = current_dir / "templates"
+        else:
+            template_dir = Path(template_dir)
+
+        try:
+            # system_prompt.txt 로드
+            system_prompt_path = template_dir / "system_prompt.txt"
+            if not system_prompt_path.exists():
+                raise GenerationError(f"Template file not found: {system_prompt_path}")
+
+            system_prompt = system_prompt_path.read_text(encoding='utf-8')
+            logger.debug(f"Loaded system prompt: {len(system_prompt)} chars")
+
+            # few_shot_examples.yaml 로드
+            examples_path = template_dir / "few_shot_examples.yaml"
+            if not examples_path.exists():
+                raise GenerationError(f"Template file not found: {examples_path}")
+
+            examples_data = yaml.safe_load(examples_path.read_text(encoding='utf-8'))
+
+            # YAML 예제를 문자열로 결합
+            few_shot_examples = "\n\n".join([
+                f"# {key}\n{value}"
+                for key, value in examples_data.items()
+            ])
+            logger.debug(f"Loaded {len(examples_data)} few-shot examples")
+
+            return {
+                'system_prompt': system_prompt,
+                'few_shot_examples': few_shot_examples
+            }
+
+        except FileNotFoundError as e:
+            logger.error(f"Template file not found: {e}")
+            raise GenerationError(f"Failed to load templates: {e}")
+        except yaml.YAMLError as e:
+            logger.error(f"YAML parsing error: {e}")
+            raise GenerationError(f"Invalid YAML in templates: {e}")
+        except Exception as e:
+            logger.error(f"Unexpected error loading templates: {e}")
+            raise GenerationError(f"Template loading failed: {e}")
 
     def generate_scenario(
         self,
