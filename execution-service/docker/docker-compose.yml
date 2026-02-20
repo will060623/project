@@ -1,0 +1,124 @@
+# ============================================================
+# Attack Simulator - Docker Compose (격리 실행 환경)
+# ============================================================
+# 사용법:
+#   docker-compose build          # 이미지 빌드
+#   docker-compose up -d          # 환경 시작
+#   docker-compose down -v        # 환경 정리 (볼륨 포함)
+#
+# 네트워크 구조:
+#   attack-net (internal) : attacker <-> victim (외부 차단)
+#   control-net           : orchestrator <-> attacker/victim (관리용)
+#
+# 보안 계층 (Defense-in-Depth):
+#   1) Safety Guard    — 위험 명령 정적 분석 차단 (API 수준)
+#   2) seccomp-BPF     — 위험 시스콜 커널 수준 차단 (이 파일)
+#   3) Capability 제한 — 최소 권한 원칙 적용 (이 파일)
+#   4) Network 격리    — internal: true (외부 통신 완전 차단)
+#   5) Resource 제한   — CPU/Memory 상한 (DoS 방지)
+#
+# 참조:
+#   Wan et al. (2019) "Practical Sandboxing for Linux Containers"
+#   Jarkas et al. (2025) "A Container Security Survey" (ACM Computing Surveys)
+# ============================================================
+
+version: "3.8"
+
+services:
+  # ──────────────────────────────────────────────
+  # Attacker: 공격 도구가 설치된 컨테이너
+  # ──────────────────────────────────────────────
+  attacker:
+    build:
+      context: ./attacker
+      dockerfile: Dockerfile
+    image: attack-sim/attacker:latest
+    container_name: sim-attacker
+    hostname: attacker
+    networks:
+      attack-net:
+        ipv4_address: 10.10.0.2
+    # 리소스 제한 (호스트 보호)
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    # 보안 옵션
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=seccomp-attacker.json
+    # Capability 제한: 모두 제거 후 필요한 것만 추가
+    # 참조: Docker default capabilities (14개) 중 공격 도구에 필요한 것만 허용
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW          # nmap SYN scan, scapy raw socket, tcpdump
+      - NET_BIND_SERVICE # 1024 미만 포트 바인드 (리버스 쉘 시뮬레이션)
+      - SETUID           # 권한 변경 (hydra 등 인증 도구)
+      - SETGID           # 그룹 변경
+      - DAC_OVERRIDE     # 파일 접근 제어 우회 (공격 시뮬레이션)
+    # 자동 재시작 비활성화 (일회성)
+    restart: "no"
+    # 로그 수집
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ──────────────────────────────────────────────
+  # Victim: 취약한 타겟 서버
+  # ──────────────────────────────────────────────
+  victim:
+    build:
+      context: ./victim
+      dockerfile: Dockerfile
+    image: attack-sim/victim:latest
+    container_name: sim-victim
+    hostname: victim
+    networks:
+      attack-net:
+        ipv4_address: 10.10.0.3
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=seccomp-victim.json
+    # Capability 제한: 서비스 실행에 필요한 최소 권한만 허용
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE # SSH(22), HTTP(80), FTP(21) 서비스 바인드
+      - SETUID           # sshd, apache 프로세스 권한 전환
+      - SETGID           # 그룹 전환
+      - CHOWN            # 파일 소유권 설정 (서비스 초기화)
+      - DAC_OVERRIDE     # 설정 파일 접근
+      - FOWNER           # 로그 파일 권한 설정
+      - SYS_CHROOT       # sshd ChrootDirectory (선택적)
+      - KILL             # 프로세스 관리 (서비스 재시작)
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# ──────────────────────────────────────────────
+# 격리 네트워크 설정
+# ──────────────────────────────────────────────
+networks:
+  # 공격 네트워크: attacker <-> victim만 통신 가능
+  # internal: true → 외부 인터넷 접근 완전 차단
+  attack-net:
+    driver: bridge
+    internal: true          # ← 핵심: 외부 통신 차단 (절대 제거 금지)
+    ipam:
+      config:
+        - subnet: 10.10.0.0/24
+          gateway: 10.10.0.1
+    driver_opts:
+      com.docker.network.bridge.name: "br-attack-sim"
