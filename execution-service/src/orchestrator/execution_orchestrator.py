@@ -1,7 +1,7 @@
 """Execution Orchestrator — Playbook 파싱 → Safety Guard 검증 → Executor 실행.
 
 스레드 안전: threading.Lock으로 _executions dict와 Docker 환경 lifecycle을 보호한다.
-실행 중 결과는 완료 후에만 _executions에 저장하여 중간 상태 노출을 방지한다.
+각 step 완료 시 중간 결과를 _executions에 반영하여 SSE 스트리밍이 실시간 진행 상황을 전달할 수 있다.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ class ExecutionOrchestrator:
     - _lock: _executions dict 접근을 보호
     - _env_lock: Docker 환경 lifecycle (start/stop) 직렬화
     - _active_executions: 현재 Docker 환경을 사용 중인 실행 수 (레퍼런스 카운팅)
-    - 실행 결과는 완전히 구성된 후에만 _executions에 저장
+    - 각 step 완료 시 중간 결과를 _executions에 반영 (SSE 스트리밍 지원)
     """
 
     _MAX_STORED_EXECUTIONS = 1000
@@ -105,6 +105,17 @@ class ExecutionOrchestrator:
         with self._lock:
             return [r.model_copy(deep=True) for r in self._executions.values()]
 
+    def _update_running_steps(
+        self, exec_id: str, steps: list[StepResult]
+    ) -> None:
+        """RUNNING 상태의 실행에 중간 step 결과를 반영한다 (SSE 스트리밍 지원)."""
+        with self._lock:
+            current = self._executions.get(exec_id)
+            if current is not None and current.status == ExecutionStatus.RUNNING:
+                self._executions[exec_id] = current.model_copy(
+                    update={"steps": list(steps)}
+                )
+
     def _evict_old_executions(self) -> None:
         """_executions이 _MAX_STORED_EXECUTIONS를 초과하면 오래된 완료 항목을 제거한다."""
         with self._lock:
@@ -118,6 +129,7 @@ class ExecutionOrchestrator:
                     ExecutionStatus.SUCCESS,
                     ExecutionStatus.FAILED,
                     ExecutionStatus.TIMEOUT,
+                    ExecutionStatus.CANCELLED,
                 )
             ]
             completed.sort(key=lambda x: x[1].started_at)
@@ -206,7 +218,6 @@ class ExecutionOrchestrator:
             total_steps=len(playbook.tests),
         )
 
-        # 결과를 별도 로컬 변수로 구성 (중간 상태 노출 방지)
         steps: list[StepResult] = []
         all_success = True
 
@@ -316,10 +327,11 @@ class ExecutionOrchestrator:
                         technique=step.technique,
                         command=step.command,
                         execution_mode=mode,
-                        status=ExecutionStatus.FAILED,
+                        status=ExecutionStatus.CANCELLED,
                         error="사용자에 의해 취소됨",
                     )
                     steps.append(step_result)
+                    self._update_running_steps(exec_id, steps)
                     all_success = False
                     break
 
@@ -334,6 +346,7 @@ class ExecutionOrchestrator:
                         error="전체 Playbook 타임아웃 초과",
                     )
                     steps.append(step_result)
+                    self._update_running_steps(exec_id, steps)
                     all_success = False
                     logger.warning(
                         "playbook_timeout",
@@ -354,6 +367,7 @@ class ExecutionOrchestrator:
                         error=safety_result.reason,
                     )
                     steps.append(step_result)
+                    self._update_running_steps(exec_id, steps)
                     all_success = False
                     logger.warning(
                         "step_blocked",
@@ -371,6 +385,7 @@ class ExecutionOrchestrator:
                         error=safety_result.reason,
                     )
                     steps.append(step_result)
+                    self._update_running_steps(exec_id, steps)
                     all_success = False
                     logger.warning(
                         "step_vm_only_warning",
@@ -402,6 +417,7 @@ class ExecutionOrchestrator:
                     )
 
                 steps.append(step_result)
+                self._update_running_steps(exec_id, steps)
                 if step_result.status != ExecutionStatus.SUCCESS:
                     all_success = False
 
@@ -416,7 +432,7 @@ class ExecutionOrchestrator:
         with self._lock:
             was_cancelled = exec_id in self._cancelled
             if was_cancelled:
-                final_status = ExecutionStatus.FAILED
+                final_status = ExecutionStatus.CANCELLED
             else:
                 final_status = (
                     ExecutionStatus.SUCCESS if all_success else ExecutionStatus.FAILED

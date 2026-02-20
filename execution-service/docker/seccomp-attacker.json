@@ -158,26 +158,22 @@
       "action": "SCMP_ACT_ALLOW"
     },
     {
-      "_comment": "네트워크 raw 소켓 — nmap, scapy, tcpdump 등에 필요",
-      "names": ["socket"],
-      "action": "SCMP_ACT_ALLOW",
-      "args": [
-        { "index": 0, "value": 2, "op": "SCMP_CMP_EQ" },
-        { "index": 2, "value": 0, "op": "SCMP_CMP_GE" }
-      ]
-    },
-    {
       "_comment": "ptrace — strace, ltrace 등 디버깅 도구에 필요 (컨테이너 내부만)",
       "names": ["ptrace"],
       "action": "SCMP_ACT_ALLOW"
     },
     {
-      "_comment": "clone/clone3 — 프로세스 생성 (CLONE_NEWUSER 제외)",
-      "names": ["clone", "clone3"],
+      "_comment": "clone — 프로세스/스레드 생성 (CLONE_NEW* 네임스페이스 플래그 차단)",
+      "names": ["clone"],
       "action": "SCMP_ACT_ALLOW",
       "args": [
         { "index": 0, "value": 2114060288, "op": "SCMP_CMP_MASKED_EQ", "valueTwo": 0 }
       ]
+    },
+    {
+      "_comment": "clone3 — struct clone_args 포인터 기반이므로 flags 마스크 불가. CAP_SYS_ADMIN 없이 안전.",
+      "names": ["clone3"],
+      "action": "SCMP_ACT_ALLOW"
     },
     {
       "_comment": "arch_prctl — x86_64 TLS 설정 (기본 동작에 필수)",

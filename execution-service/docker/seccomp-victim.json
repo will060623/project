@@ -19,7 +19,7 @@
       "names": [
         "accept", "accept4", "access", "adjtimex",
         "alarm", "bind", "brk",
-        "capget", "capset", "chdir", "chmod", "chown", "chown32",
+        "capget", "capset", "chdir", "chmod", "chown", "chown32", "chroot",
         "clock_adjtime", "clock_getres", "clock_gettime", "clock_nanosleep",
         "close", "close_range", "connect", "copy_file_range",
         "creat",
@@ -158,12 +158,17 @@
       "action": "SCMP_ACT_ALLOW"
     },
     {
-      "_comment": "clone/clone3 — sshd, apache가 프로세스를 fork해야 함 (CLONE_NEWUSER 제외)",
-      "names": ["clone", "clone3"],
+      "_comment": "clone — sshd, apache가 프로세스를 fork/thread 생성 (CLONE_NEW* 네임스페이스 플래그 차단)",
+      "names": ["clone"],
       "action": "SCMP_ACT_ALLOW",
       "args": [
         { "index": 0, "value": 2114060288, "op": "SCMP_CMP_MASKED_EQ", "valueTwo": 0 }
       ]
+    },
+    {
+      "_comment": "clone3 — clone3는 struct clone_args 포인터를 arg0으로 사용하므로 flags 마스크 불가. CAP_SYS_ADMIN 없이 네임스페이스 생성 불가하므로 안전.",
+      "names": ["clone3"],
+      "action": "SCMP_ACT_ALLOW"
     },
     {
       "_comment": "arch_prctl — x86_64 TLS 설정",

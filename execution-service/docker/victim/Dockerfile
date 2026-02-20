@@ -43,6 +43,7 @@ RUN useradd -m -s /bin/bash victim && \
 
 # 2) SSH: 패스워드 인증 허용 (실전에선 키 인증만 써야 함)
 RUN mkdir -p /run/sshd && \
+    ssh-keygen -A && \
     sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
     sed -i 's/#PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
 

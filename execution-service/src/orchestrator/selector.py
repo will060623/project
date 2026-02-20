@@ -46,8 +46,8 @@ def select_execution_mode(
     Returns:
         선택된 ExecutionMode.
     """
-    # 1) 명시적 지정
-    if explicit_mode is not None:
+    # 1) 명시적 지정 (AUTO는 자동 선택이므로 fall-through)
+    if explicit_mode is not None and explicit_mode != ExecutionMode.AUTO:
         return explicit_mode
 
     # 2) Technique ID 기반

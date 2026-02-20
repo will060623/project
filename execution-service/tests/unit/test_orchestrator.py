@@ -74,6 +74,27 @@ class TestSelector:
         mode = select_execution_mode("T1046", "nmap -sT 10.10.0.3", None)
         assert mode == ExecutionMode.DOCKER
 
+    def test_auto_resolves_to_docker_for_normal_command(self) -> None:
+        """AUTO 모드는 일반 명령에 대해 DOCKER로 해석되어야 한다."""
+        from orchestrator.selector import select_execution_mode
+
+        mode = select_execution_mode("T1059", "whoami", ExecutionMode.AUTO)
+        assert mode == ExecutionMode.DOCKER
+
+    def test_auto_resolves_to_vm_for_kernel_technique(self) -> None:
+        """AUTO 모드는 커널 기법에 대해 VM으로 해석되어야 한다."""
+        from orchestrator.selector import select_execution_mode
+
+        mode = select_execution_mode("T1068", "exploit", ExecutionMode.AUTO)
+        assert mode == ExecutionMode.VM
+
+    def test_auto_resolves_to_vm_for_vm_keyword(self) -> None:
+        """AUTO 모드는 VM 키워드 명령에 대해 VM으로 해석되어야 한다."""
+        from orchestrator.selector import select_execution_mode
+
+        mode = select_execution_mode("T1059", "insmod evil.ko", ExecutionMode.AUTO)
+        assert mode == ExecutionMode.VM
+
 
 # ── Orchestrator 테스트 ──
 

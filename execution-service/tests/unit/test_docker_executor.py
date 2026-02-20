@@ -204,8 +204,8 @@ class TestDockerExecutor:
         assert cmd[1] == "1", f"timeout이 {cmd[1]}이면 안 됨 (최소 1)"
 
     @patch("docker.from_env")
-    def test_unknown_target_defaults_with_warning(self, mock_from_env: MagicMock) -> None:
-        """알 수 없는 target은 attacker로 기본 처리되고 경고를 출력해야 한다."""
+    def test_unknown_target_raises_error(self, mock_from_env: MagicMock) -> None:
+        """알 수 없는 target은 ValueError를 발생시켜야 한다."""
         mock_client = MagicMock()
         mock_from_env.return_value = mock_client
         mock_client.ping.return_value = True
@@ -213,7 +213,8 @@ class TestDockerExecutor:
         from docker_executor.docker_executor import DockerExecutor
 
         executor = DockerExecutor()
-        # unknown target은 attacker 컨테이너로 기본 처리
-        assert executor._resolve_container("database") == "sim-attacker"
+        with pytest.raises(ValueError, match="알 수 없는 target"):
+            executor._resolve_container("database")
+        # 유효한 target은 정상 동작
         assert executor._resolve_container("victim") == "sim-victim"
         assert executor._resolve_container("attacker") == "sim-attacker"

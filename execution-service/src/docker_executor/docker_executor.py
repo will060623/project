@@ -215,13 +215,18 @@ class DockerExecutor:
         return result_holder[0]
 
     def _resolve_container(self, target: str) -> str:
-        """target 이름을 컨테이너 이름으로 변환."""
+        """target 이름을 컨테이너 이름으로 변환.
+
+        Raises:
+            ValueError: 알 수 없는 target 이름인 경우.
+        """
         mapping = {
             "attacker": ATTACKER_CONTAINER,
             "victim": VICTIM_CONTAINER,
         }
         result = mapping.get(target)
         if result is None:
-            logger.warning("unknown_target_defaulting", target=target, default="attacker")
-            return ATTACKER_CONTAINER
+            raise ValueError(
+                f"알 수 없는 target: '{target}'. 허용 값: {list(mapping.keys())}"
+            )
         return result

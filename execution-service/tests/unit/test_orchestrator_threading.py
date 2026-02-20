@@ -216,7 +216,7 @@ class TestCancellation:
 
         assert len(result_holder) == 1
         result = result_holder[0]
-        assert result.status == ExecutionStatus.FAILED
+        assert result.status == ExecutionStatus.CANCELLED
 
 
 # ── 레퍼런스 카운팅 테스트 ──
