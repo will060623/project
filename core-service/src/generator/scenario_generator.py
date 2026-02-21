@@ -15,78 +15,77 @@ logger = logging.getLogger(__name__)
 class ScenarioGenerator:
     """LLM 기반 공격 시나리오 생성기"""
 
-    def __init__(self, model_path: Optional[str] = None, use_mock: bool = False):
+    def __init__(self, model_name: Optional[str] = None, use_mock: bool = False):
         """
         Args:
-            model_path: 로컬 LLM 모델 경로 (예: models/llama-3-8b)
+            model_name: Ollama 모델 이름 (예: 'llama3.3', 'mistral', 'qwen2.5')
             use_mock: Mock LLM 사용 여부 (테스트용)
         """
         self.use_mock = use_mock
-        self.model_path = model_path
+        self.model_name = model_name
 
-        if not use_mock and model_path:
-            self.llm = self._load_local_llm(model_path)
+        if not use_mock and model_name:
+            self.llm = self._load_ollama_client(model_name)
             self.templates = self._load_templates()
         else:
             self.llm = None
             self.templates = None
 
-    def _load_local_llm(self, model_path: str):
+    def _load_ollama_client(self, model_name: str):
         """
-        로컬 LLM 로드 (Llama/Mistral)
+        Ollama 클라이언트 초기화 및 모델 확인
 
         Args:
-            model_path: 모델 디렉토리 경로 또는 HuggingFace 모델 ID
+            model_name: Ollama 모델 이름 (예: 'llama3.3', 'mistral')
 
         Returns:
-            {'model': AutoModelForCausalLM, 'tokenizer': AutoTokenizer} 딕셔너리
+            {'client': ollama, 'model_name': str} 딕셔너리
 
         Raises:
-            GenerationError: 모델 로드 실패 시
+            GenerationError: Ollama 연결 실패 또는 모델 미설치 시
         """
         try:
-            from transformers import AutoModelForCausalLM, AutoTokenizer
-            import torch
+            import ollama
 
-            logger.info(f"Loading LLM from {model_path}")
+            logger.info(f"Initializing Ollama client with model: {model_name}")
 
-            # Tokenizer 로드
-            tokenizer = AutoTokenizer.from_pretrained(
-                model_path,
-                trust_remote_code=False
-            )
+            # 모델 목록 확인
+            try:
+                models = ollama.list()
+                available_models = [m['name'] for m in models.get('models', [])]
+                logger.info(f"Available Ollama models: {available_models}")
 
-            # 패딩 토큰 설정 (없으면 eos_token 사용)
-            if tokenizer.pad_token is None:
-                tokenizer.pad_token = tokenizer.eos_token
+                # 모델이 설치되어 있는지 확인
+                model_exists = any(model_name in m for m in available_models)
+                if not model_exists:
+                    logger.warning(f"Model '{model_name}' not found in Ollama. Attempting to pull...")
+                    try:
+                        ollama.pull(model_name)
+                        logger.info(f"Successfully pulled model: {model_name}")
+                    except Exception as pull_error:
+                        logger.error(f"Failed to pull model: {pull_error}")
+                        raise GenerationError(
+                            f"Model '{model_name}' not found. Please run 'ollama pull {model_name}' first."
+                        )
 
-            # Model 로드
-            model = AutoModelForCausalLM.from_pretrained(
-                model_path,
-                device_map="auto",
-                torch_dtype=torch.float16,
-                low_cpu_mem_usage=True,
-                trust_remote_code=False
-            )
+            except Exception as list_error:
+                logger.warning(f"Could not list models: {list_error}. Proceeding anyway...")
 
-            logger.info(f"LLM loaded successfully: {model.config.model_type}")
-            logger.info(f"Model device: {model.device}")
-            logger.info(f"Model dtype: {model.dtype}")
+            logger.info(f"Ollama client initialized successfully with model: {model_name}")
 
             return {
-                'model': model,
-                'tokenizer': tokenizer
+                'client': ollama,
+                'model_name': model_name
             }
 
         except ImportError as e:
-            logger.error(f"Required libraries not installed: {e}")
-            raise GenerationError(f"LLM dependencies missing: {e}")
-        except OSError as e:
-            logger.error(f"Model not found at {model_path}: {e}")
-            raise GenerationError(f"Model not found: {e}")
+            logger.error(f"Ollama library not installed: {e}")
+            raise GenerationError(
+                f"Ollama not installed. Install with: pip install ollama"
+            )
         except Exception as e:
-            logger.error(f"Failed to load LLM: {e}")
-            raise GenerationError(f"LLM loading failed: {e}")
+            logger.error(f"Failed to initialize Ollama: {e}")
+            raise GenerationError(f"Ollama initialization failed: {e}")
 
     def _load_templates(self, template_dir: Optional[str] = None) -> dict:
         """
@@ -190,66 +189,65 @@ Number of steps: {num_steps}
 Available TTPs:
 {ttp_list}
 
-Generate a YAML scenario following the ATT&CK kill chain. Each step should include:
-- stage: The attack stage (Initial Access, Execution, etc.)
-- ttp: The technique ID (T1059.001)
-- description: What happens in this step
+Generate a scenario following the ATT&CK kill chain. Each step should include:
+- description: Detailed explanation in English (2-3 sentences)
+- technique: Technique ID and name (format: "T1059.001 - PowerShell")
+- parameters: Relevant parameters as key-value pairs
 
-Output only valid YAML, no additional text."""
+Output only valid YAML or JSON, no additional text.
+If using YAML, quote strings containing colons."""
 
         logger.info(f"Prompt built: {len(prompt)} characters")
         return prompt
 
     def _generate_with_llm(self, prompt: str) -> str:
         """
-        LLM을 사용하여 텍스트 생성
+        Ollama를 사용하여 텍스트 생성
 
         Args:
             prompt: 생성에 사용할 프롬프트
 
         Returns:
-            생성된 텍스트 (프롬프트 제외)
+            생성된 텍스트
 
         Raises:
             GenerationError: LLM이 로드되지 않았거나 생성 실패 시
         """
         if not self.llm:
-            raise GenerationError("LLM not loaded. Initialize with model_path first.")
+            raise GenerationError("LLM not loaded. Initialize with model_name first.")
 
         try:
-            tokenizer = self.llm['tokenizer']
-            model = self.llm['model']
+            client = self.llm['client']
+            model_name = self.llm['model_name']
 
-            logger.debug(f"Generating with prompt length: {len(prompt)} characters")
+            logger.debug(f"Generating with Ollama model '{model_name}', prompt length: {len(prompt)} characters")
 
-            # 입력 토큰화
-            inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
-
-            logger.debug(f"Input tokens: {inputs['input_ids'].shape[1]}")
-
-            # 텍스트 생성
-            outputs = model.generate(
-                **inputs,
-                max_new_tokens=1024,
-                temperature=0.7,
-                top_p=0.9,
-                do_sample=True,
-                pad_token_id=tokenizer.pad_token_id if tokenizer.pad_token_id else tokenizer.eos_token_id
+            # Ollama API 호출
+            response = client.chat(
+                model=model_name,
+                messages=[
+                    {
+                        'role': 'user',
+                        'content': prompt
+                    }
+                ],
+                options={
+                    'temperature': 0.7,
+                    'top_p': 0.9,
+                    'num_predict': 1024,  # max_new_tokens와 동일
+                }
             )
 
-            # 디코딩
-            full_response = tokenizer.decode(outputs[0], skip_special_tokens=True)
+            # 응답 추출
+            generated_text = response['message']['content'].strip()
 
-            # 프롬프트 제거 (생성된 부분만 추출)
-            response = full_response[len(prompt):].strip()
+            logger.info(f"Generated {len(generated_text)} characters using Ollama")
+            logger.debug(f"Response preview: {generated_text[:200]}...")
 
-            logger.info(f"Generated {len(response)} characters (input: {len(prompt)}, output: {len(full_response)})")
-            logger.debug(f"Response preview: {response[:200]}...")
-
-            return response
+            return generated_text
 
         except Exception as e:
-            logger.error(f"LLM generation failed: {e}")
+            logger.error(f"Ollama generation failed: {e}")
             raise GenerationError(f"Generation failed: {e}")
 
     def _parse_llm_response(self, response: str) -> Scenario:
@@ -257,7 +255,7 @@ Output only valid YAML, no additional text."""
         LLM 응답을 파싱하여 Scenario 객체 생성
 
         Args:
-            response: LLM이 생성한 YAML 텍스트
+            response: LLM이 생성한 YAML/JSON 텍스트
 
         Returns:
             파싱된 Scenario 객체
@@ -270,30 +268,43 @@ Output only valid YAML, no additional text."""
 
             logger.debug(f"Parsing response: {response[:100]}...")
 
-            # YAML 추출 (마크다운 코드 블록 제거)
-            yaml_content = response
+            # YAML/JSON 추출 (마크다운 코드 블록 제거)
+            content = response.strip()
 
             # ```yaml ... ``` 블록이 있으면 추출
-            if '```yaml' in response:
-                yaml_start = response.find('```yaml') + 7
-                yaml_end = response.find('```', yaml_start)
-                if yaml_end != -1:
-                    yaml_content = response[yaml_start:yaml_end].strip()
-                    logger.debug("Extracted YAML from markdown block")
+            if '```yaml' in content:
+                parts = content.split('```yaml', 1)
+                if len(parts) > 1:
+                    # 첫 번째 개행 이후부터 시작
+                    remaining = parts[1].lstrip('\n')
+                    # 닫는 ``` 찾기
+                    if '```' in remaining:
+                        content = remaining.split('```', 1)[0].strip()
+                        logger.debug("Extracted YAML from markdown block")
+
+            # ```json ... ``` 블록이 있으면 추출
+            elif '```json' in content:
+                parts = content.split('```json', 1)
+                if len(parts) > 1:
+                    remaining = parts[1].lstrip('\n')
+                    if '```' in remaining:
+                        content = remaining.split('```', 1)[0].strip()
+                        logger.debug("Extracted JSON from markdown block")
 
             # ``` ... ``` 블록이 있으면 추출 (언어 지정 없는 경우)
-            elif '```' in response:
-                yaml_start = response.find('```') + 3
-                yaml_end = response.find('```', yaml_start)
-                if yaml_end != -1:
-                    yaml_content = response[yaml_start:yaml_end].strip()
-                    logger.debug("Extracted YAML from generic code block")
+            elif '```' in content:
+                parts = content.split('```', 1)
+                if len(parts) > 1:
+                    remaining = parts[1].lstrip('\n')
+                    if '```' in remaining:
+                        content = remaining.split('```', 1)[0].strip()
+                        logger.debug("Extracted content from generic code block")
 
-            # YAML 파싱
-            data = yaml.safe_load(yaml_content)
+            # YAML 파싱 (JSON도 파싱 가능)
+            data = yaml.safe_load(content)
 
             if not isinstance(data, dict):
-                raise GenerationError(f"Invalid YAML structure: expected dict, got {type(data)}")
+                raise GenerationError(f"Invalid structure: expected dict, got {type(data)}")
 
             # Steps 추출 및 검증
             steps_data = data.get('steps', [])
@@ -307,9 +318,12 @@ Output only valid YAML, no additional text."""
                     continue
 
                 step = AttackStep(
-                    stage=step_dict.get('stage', 'execution'),
-                    ttp_id=step_dict.get('ttp', 'T0000'),
-                    description=step_dict.get('description', 'No description')
+                    description=step_dict.get('description', 'No description'),
+                    technique=step_dict.get('technique', 'T0000 - Unknown'),
+                    parameters=step_dict.get('parameters', {}),
+                    # 하위 호환성
+                    stage=step_dict.get('stage'),
+                    ttp_id=step_dict.get('ttp')
                 )
                 steps.append(step)
 
@@ -318,22 +332,26 @@ Output only valid YAML, no additional text."""
 
             # Scenario 객체 생성
             scenario = Scenario(
-                name=data.get('name', 'Generated Scenario'),
+                scenario_name=data.get('scenario_name', 'Generated Scenario'),
                 description=data.get('description', 'LLM-generated attack scenario'),
-                objective=data.get('objective', ''),
-                steps=steps
+                steps=steps,
+                # 하위 호환성
+                name=data.get('name') or data.get('scenario_name', 'Generated Scenario'),
+                objective=data.get('objective')
             )
 
-            logger.info(f"Parsed scenario: '{scenario.name}' with {len(steps)} steps")
+            logger.info(f"Parsed scenario: '{scenario.scenario_name}' with {len(steps)} steps")
             return scenario
 
         except yaml.YAMLError as e:
             logger.error(f"YAML parsing failed: {e}")
-            logger.debug(f"Failed YAML content: {response[:500]}")
-            raise GenerationError(f"Invalid YAML: {e}")
+            logger.error(f"Response (first 500 chars): {response[:500]}")
+            logger.error(f"Extracted content (first 500 chars): {content[:500]}")
+            raise GenerationError(f"Invalid YAML/JSON: {e}")
         except Exception as e:
             logger.error(f"Response parsing failed: {e}")
-            logger.debug(f"Failed response: {response[:500]}")
+            logger.error(f"Response (first 500 chars): {response[:500]}")
+            logger.error(f"Extracted content (first 500 chars): {content[:500]}")
             raise GenerationError(f"Parsing failed: {e}")
 
     def generate_scenario(
@@ -394,17 +412,25 @@ Output only valid YAML, no additional text."""
         steps = []
         for i, ttp in enumerate(ttps[:num_steps]):
             step = AttackStep(
+                description=f"단계 {i+1}: {ttp.description[:100]}",
+                technique=f"{ttp.technique_id} - {ttp.name}",
+                parameters={
+                    "mock": True,
+                    "step_number": i + 1
+                },
+                # 하위 호환성
                 stage=ttp.tactics[0] if ttp.tactics else "execution",
-                ttp_id=ttp.technique_id,
-                description=f"Step {i+1}: {ttp.description[:100]}"
+                ttp_id=ttp.technique_id
             )
             steps.append(step)
 
         scenario = Scenario(
+            scenario_name=f"Mock {objective.title()} 시나리오",
+            description=f"{objective}에 대한 모의 공격 시나리오",
+            steps=steps,
+            # 하위 호환성
             name=f"Mock {objective.title()} Scenario",
-            description=f"A simulated attack scenario for {objective}",
-            objective=objective,
-            steps=steps
+            objective=objective
         )
 
         logger.info(f"Mock scenario generated: {len(steps)} steps")

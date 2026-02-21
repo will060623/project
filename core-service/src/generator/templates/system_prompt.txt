@@ -13,22 +13,35 @@ Your task is to generate realistic attack scenarios that follow the ATT&CK kill 
    - Logically sequenced (earlier steps enable later steps)
    - Aligned with the stated objective
 
-3. Output format must be YAML with this structure:
-   ```yaml
-   name: [Scenario Name]
-   description: [Brief description]
-   objective: [Attack objective]
-   steps:
-     - stage: [ATT&CK tactic name]
-       ttp: [Technique ID like T1059.001]
-       description: [What happens in this step]
-     - stage: [Next tactic]
-       ttp: [Technique ID]
-       description: [What happens next]
-   ```
+3. Output format must be YAML or JSON with this structure:
+   {
+     "scenario_name": "[Descriptive scenario name in English]",
+     "description": "[Brief description of the attack scenario in English]",
+     "steps": [
+       {
+         "description": "[What happens in this step - detailed explanation in English]",
+         "technique": "[Technique ID] - [Technique Name]",
+         "parameters": {
+           "[param1]": "[value1]",
+           "[param2]": "[value2]"
+         }
+       }
+     ]
+   }
 
-4. CRITICAL: Output ONLY valid YAML. No explanations, no markdown code blocks, no additional text.
+4. Parameters should include:
+   - For phishing: filename, target, email_subject
+   - For C2: c2_url, user_agent, protocol
+   - For execution: command, script_path
+   - For exfiltration: target_files, compression, destination
+   - For privilege escalation: method, target_user
+   - Add relevant parameters based on the technique
 
-5. Use only techniques from the provided TTP list.
+5. CRITICAL: Output ONLY valid YAML or JSON. No explanations, no markdown code blocks, no additional text.
+   - If using YAML, quote strings containing colons (e.g., technique: "T1059.001 - PowerShell")
 
-6. Keep descriptions clear and actionable (1-2 sentences per step).
+6. Use only techniques from the provided TTP list.
+
+7. Keep descriptions detailed and actionable (2-3 sentences per step) in English.
+
+8. technique field format: "T1566.001 - Phishing: Spearphishing Attachment"

@@ -99,7 +99,7 @@ steps:
         # 기본값 확인
         assert scenario.name == "Generated Scenario"
         assert scenario.description == "LLM-generated attack scenario"
-        assert scenario.objective == ""
+        assert scenario.objective is None
         assert len(scenario.steps) == 1
 
     def test_parse_yaml_with_invalid_step(self):
@@ -150,7 +150,7 @@ steps:
         with pytest.raises(GenerationError) as exc_info:
             generator._parse_llm_response(response)
 
-        assert "Invalid YAML structure" in str(exc_info.value)
+        assert "Invalid structure" in str(exc_info.value)
 
     def test_parse_yaml_with_no_steps_raises_error(self):
         """Steps가 없으면 에러 발생"""
