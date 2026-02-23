@@ -16,8 +16,9 @@ echo "---"
 echo "[+] Starting SSH server..."
 /usr/sbin/sshd
 
-# Apache 웹 서버 시작
+# Apache 웹 서버 시작 (CGI 활성화)
 echo "[+] Starting Apache HTTP server..."
+a2enmod cgi >/dev/null 2>&1 || true
 apachectl start
 
 # FTP 서버 시작 (간단 모드)

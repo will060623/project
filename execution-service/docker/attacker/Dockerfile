@@ -38,6 +38,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     jq \
     openssh-client \
     sshpass \
+    # 추가 도구 (playbook 실행용)
+    rsync \
+    net-tools \
+    procps \
+    zip \
     && rm -rf /var/lib/apt/lists/*
 
 # Python 공격 라이브러리
