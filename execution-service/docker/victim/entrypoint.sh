@@ -27,7 +27,7 @@ service vsftpd start 2>/dev/null || echo "[-] vsftpd failed to start (non-critic
 
 # 로그 수집 시작 (공격 탐지용)
 echo "[+] Starting log collection..."
-rsyslog 2>/dev/null || true
+rsyslogd 2>/dev/null || true
 
 echo "============================================"
 echo "[*] Victim services running:"
