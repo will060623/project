@@ -497,13 +497,13 @@ Full ATT&CK Navigator는 Angular 앱으로 재구현 불가. 대신:
 ## 8. 주차별 체크리스트 (자기 검증용)
 
 ### Week 4 완료 기준
-- [ ] `data/logs/{exec_id}.json` 자동 저장 동작
+- [x] `data/logs/{exec_id}.json` 자동 저장 동작 (2026-02-24, 7 테스트 + 실행 검증)
 - [x] 통합 테스트 전부 그린 (14/14 확인, 2026-02-24)
-- [x] 유닛 테스트 전부 그린 (712 확인, 2026-02-24)
-- [ ] Playbook v3.1 실행 시 모든 step이 정직하게 보고
-- [ ] v3.1의 Step 7이 두 번째 실행에서 정직하게 FAILED 보고 (멱등성 검증)
-- [ ] git commit 완료 (16개 파일 + 임시 파일 정리)
-- [ ] progress 기록 업데이트
+- [x] 유닛 테스트 전부 그린 (719개, 2026-02-24)
+- [x] Playbook v3.1 실행 시 13/13 SUCCESS (2026-02-24)
+- [x] v3.1의 Step 7이 두 번째 실행에서 정직하게 FAILED 보고 (멱등성 검증 성공)
+- [x] git commit 완료 (5개 논리적 커밋, 임시 파일 정리)
+- [x] progress 기록 업데이트
 
 ### Week 7 완료 기준
 - [ ] `sudo usermod -aG kvm $USER` 완료, `/dev/kvm` 접근 가능
