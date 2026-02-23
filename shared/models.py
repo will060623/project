@@ -78,12 +78,20 @@ class TestStep(BaseModel):
         default=None,
         description="실행 모드 (미지정 시 자동 선택)",
     )
+    expected_output: Optional[str] = Field(
+        default=None,
+        description="출력 검증 정규식 패턴 (exit 0이어도 매칭 안 되면 FAILED)",
+    )
 
 
 class Playbook(BaseModel):
     """공격 시나리오 Playbook."""
     scenario: str = Field(..., description="시나리오 이름", max_length=200)
     tests: list[TestStep] = Field(..., description="공격 단계 목록", min_length=1, max_length=100)
+    variables: dict[str, str] = Field(
+        default_factory=dict,
+        description="Playbook 레벨 템플릿 변수 (기본 환경 변수를 덮어씀)",
+    )
 
 
 class ExecutionOptions(BaseModel):
@@ -96,6 +104,10 @@ class ExecuteRequest(BaseModel):
     """POST /api/execute 요청 모델."""
     playbook: Playbook
     options: ExecutionOptions = Field(default_factory=ExecutionOptions)
+    variables: dict[str, str] = Field(
+        default_factory=dict,
+        description="요청 레벨 템플릿 변수 (Playbook 변수보다 우선)",
+    )
 
 
 # ── 실행 결과 모델 ──
