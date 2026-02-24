@@ -243,13 +243,13 @@ If using YAML, quote strings containing colons."""
 
     def _parse_llm_response(self, response: str) -> Scenario:
         """
-        LLM 응답을 파싱하여 Scenario 객체 생성
+        LLM 응답(Playbook YAML)을 파싱하여 Scenario 객체 생성
 
         Args:
-            response: LLM이 생성한 YAML/JSON 텍스트
+            response: LLM이 생성한 Playbook YAML 텍스트
 
         Returns:
-            파싱된 Scenario 객체
+            파싱된 Scenario 객체 (steps의 parameters에 command/target/expected_output 포함)
 
         Raises:
             GenerationError: 파싱 실패 시
@@ -259,100 +259,59 @@ If using YAML, quote strings containing colons."""
 
             logger.debug(f"Parsing response: {response[:100]}...")
 
-            # YAML/JSON 추출 (마크다운 코드 블록 제거)
             content = response.strip()
 
-            # ```yaml ... ``` 블록이 있으면 추출 (닫는 ``` 없어도 처리)
+            # ```yaml ... ``` 블록 추출
             if '```yaml' in content:
                 remaining = content.split('```yaml', 1)[1].lstrip('\n')
                 content = remaining.split('```', 1)[0].strip()
                 logger.debug("Extracted YAML from markdown block")
-
-            # ```json ... ``` 블록이 있으면 추출
             elif '```json' in content:
                 remaining = content.split('```json', 1)[1].lstrip('\n')
                 content = remaining.split('```', 1)[0].strip()
                 logger.debug("Extracted JSON from markdown block")
-
-            # ``` ... ``` 블록이 있으면 추출 (언어 지정 없는 경우)
             elif content.startswith('```'):
                 remaining = content.split('```', 1)[1].lstrip('\n')
                 content = remaining.split('```', 1)[0].strip()
                 logger.debug("Extracted content from generic code block")
 
-            # LLM 출력 전처리: Python 스타일 문자열 이어쓰기 수정
-            # "string1" \n "string2"  → "string1 string2"
-            # "string1" + "string2"  → "string1 string2"
-            content = re.sub(r'"\s*(?:\n|\+)\s*"', ' ', content)
-
-            # LLM 출력 전처리: 콜론 포함 YAML 값 자동 인용
-            # e.g.  value: Urgent: Review  →  value: "Urgent: Review"
-            content = re.sub(
-                r'^(\s*[\w-]+:\s+)([^\'"|\->\[{][^\n]*)$',
-                lambda m: m.group(0) if ': ' not in m.group(2)
-                          else '{}"{}"\n'.format(
-                              m.group(1),
-                              m.group(2).rstrip('\n').replace('"', '\\"')
-                          ).rstrip('\n'),
-                content,
-                flags=re.MULTILINE
-            )
-
-            # YAML 파싱 (JSON도 파싱 가능)
             data = yaml.safe_load(content)
 
-            if isinstance(data, list):
-                # LLM이 steps 배열을 직접 반환한 경우 래핑
-                logger.warning("LLM returned a list instead of dict, wrapping as steps")
-                data = {
-                    'scenario_name': 'Generated Scenario',
-                    'description': 'LLM-generated attack scenario',
-                    'steps': data
-                }
-            elif not isinstance(data, dict):
+            if not isinstance(data, dict):
                 raise GenerationError(f"Invalid structure: expected dict, got {type(data)}")
 
-            # Steps 추출 및 검증
-            steps_data = data.get('steps', [])
-            if not steps_data:
+            tests_data = data.get('tests', [])
+            if not tests_data:
                 raise GenerationError("No steps found in generated scenario")
 
             steps = []
-            for idx, step_dict in enumerate(steps_data):
-                if not isinstance(step_dict, dict):
-                    logger.warning(f"Step {idx} is not a dict, skipping: {step_dict}")
+            for idx, test_dict in enumerate(tests_data):
+                if not isinstance(test_dict, dict):
+                    logger.warning(f"Test {idx} is not a dict, skipping: {test_dict}")
                     continue
 
-                params = step_dict.get('parameters', {})
-                # LLM이 [{key: k, value: v}, ...] 형식으로 반환하는 경우 dict로 변환
-                if isinstance(params, list):
-                    params = {
-                        item.get('key', str(i)): item.get('value', '')
-                        for i, item in enumerate(params)
-                        if isinstance(item, dict)
-                    }
-
+                command = str(test_dict.get('command', ''))
                 step = AttackStep(
-                    description=step_dict.get('description', 'No description'),
-                    technique=step_dict.get('technique', 'T0000 - Unknown'),
-                    parameters=params,
-                    # 하위 호환성
-                    stage=step_dict.get('stage'),
-                    ttp_id=step_dict.get('ttp')
+                    description=command,
+                    technique=str(test_dict.get('technique', 'T0000')),
+                    parameters={
+                        'command': command,
+                        'target': str(test_dict.get('target', 'victim')),
+                        'expected_output': str(test_dict.get('expected_output', '')),
+                    }
                 )
                 steps.append(step)
 
             if not steps:
                 raise GenerationError("No valid steps found in generated scenario")
 
-            # Scenario 객체 생성
+            scenario_name = data.get('scenario', 'Generated Scenario')
             scenario = Scenario(
-                scenario_name=data.get('scenario_name', 'Generated Scenario'),
+                scenario_name=scenario_name,
                 description=data.get('description', 'LLM-generated attack scenario'),
                 steps=steps,
-                # 하위 호환성
-                name=data.get('name') or data.get('scenario_name', 'Generated Scenario'),
-                objective=data.get('objective')
+                name=scenario_name,
+                objective=data.get('objective'),
             )
 
             logger.info(f"Parsed scenario: '{scenario.scenario_name}' with {len(steps)} steps")
@@ -360,15 +319,11 @@ If using YAML, quote strings containing colons."""
 
         except yaml.YAMLError as e:
             logger.error(f"YAML parsing failed: {e}")
-            logger.error(f"Response (first 500 chars): {response[:500]}")
-            logger.error(f"Extracted content (first 500 chars): {content[:500]}")
             raise GenerationError(f"Invalid YAML/JSON: {e}")
         except GenerationError:
-            raise  # 내부 GenerationError는 그대로 전파
+            raise
         except Exception as e:
             logger.error(f"Response parsing failed: {e}")
-            logger.error(f"Response (first 500 chars): {response[:500]}")
-            logger.error(f"Extracted content (first 500 chars): {content[:500]}")
             raise GenerationError(f"Parsing failed: {e}")
 
     def generate_scenario(
@@ -406,4 +361,5 @@ If using YAML, quote strings containing colons."""
         prompt = self._build_prompt(objective, ttps, num_steps, platform)
         response = self._generate_with_llm(prompt)
         return self._parse_llm_response(response)
+
 
