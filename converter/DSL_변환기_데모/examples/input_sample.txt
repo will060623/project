@@ -1,0 +1,11 @@
+시나리오: APT 그룹의 타겟 공격
+
+먼저 초기 침투를 위해 피싱 메일을 발송합니다(T1566.001 - Phishing: Spearphishing Attachment). 공격자는 악성 매크로가 포함된 Excel 문서를 첨부하여 재무팀 직원에게 전송합니다. 파일명은 "2024_Q4_Budget.xlsx"입니다.
+
+사용자가 문서를 열고 매크로를 활성화하면 악성 코드가 실행됩니다(T1204.002 - User Execution: Malicious File). PowerShell 스크립트가 실행되며 명령어는 "powershell.exe -ExecutionPolicy Bypass -File C:\Temp\stage1.ps1"입니다.
+
+다음으로 C2 서버와 통신을 설정합니다(T1071.001 - Application Layer Protocol: Web Protocols). 악성코드는 "https://evil-c2.com/api/beacon"으로 HTTPS를 통해 연결하며, User-Agent는 정상 브라우저를 위장합니다.
+
+권한 상승을 위해 Windows 토큰 탈취 기법을 사용합니다(T1134.001 - Access Token Manipulation: Token Impersonation/Theft). 시스템 권한을 획득하여 추가 작업을 수행합니다.
+
+마지막으로 민감한 데이터를 수집하여 외부로 유출합니다(T1041 - Exfiltration Over C2 Channel). "C:\Users\*\Documents\*.docx" 경로의 모든 문서 파일을 압축하여 C2 서버로 전송합니다.

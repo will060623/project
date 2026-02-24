@@ -1,0 +1,1123 @@
+{
+  "T0803": {
+    "name": "Block Command Message",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may block a command message from reaching its intended target to prevent command execution. In OT networks, command messages are sent to provide instructions to control system devices. A blocked command message can inhibit response functions from correcting a disruption or unsafe conditi..."
+  },
+  "T0881": {
+    "name": "Service Stop",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may stop or disable services on a system to render those services unavailable to legitimate users. Stopping critical services can inhibit or stop response to an incident or aid in the adversary's overall objectives to cause damage to the environment. (Citation: Enterprise ATT&CK)  Servic..."
+  },
+  "T0836": {
+    "name": "Modify Parameter",
+    "tactics": [
+      {
+        "id": "TA0106",
+        "name": "Impair Process Control"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may modify parameters used to instruct industrial control system devices. These devices operate via programs that dictate how and when to perform actions based on such parameters. Such parameters can determine the extent to which an action is performed and may specify additional options...."
+  },
+  "T0821": {
+    "name": "Modify Controller Tasking",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may modify the tasking of a controller to allow for the execution of their own programs. This can allow an adversary to manipulate the execution flow and behavior of a controller. \n\nAccording to 61131-3, the association of a Task with a Program Organization Unit (POU) defines a task asso..."
+  },
+  "T0887": {
+    "name": "Wireless Sniffing",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      },
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may seek to capture radio frequency (RF) communication used for remote control and reporting in distributed environments. RF communication frequencies vary between 3 kHz to 300 GHz, although are commonly between 300 MHz to 6 GHz. (Citation: Candell, R., Hany, M., Lee, K. B., Liu,Y., Quim..."
+  },
+  "T0829": {
+    "name": "Loss of View",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may cause a sustained or permanent loss of view where the ICS equipment will require local, hands-on operator intervention; for instance, a restart or manual operation. By causing a sustained reporting or visibility loss, the adversary can effectively hide the present state of operations..."
+  },
+  "T0800": {
+    "name": "Activate Firmware Update Mode",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may activate firmware update mode on devices to prevent expected response functions from engaging in reaction to an emergency or process malfunction. For example, devices such as protection relays may have an operation mode designed for firmware installation. This mode may halt process m..."
+  },
+  "T0831": {
+    "name": "Manipulation of Control",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may manipulate physical process control within the industrial environment. Methods of manipulating control can include changes to set point values, tags, or other parameters. Adversaries may manipulate control systems devices or possibly leverage their own, to communicate with and comman..."
+  },
+  "T0814": {
+    "name": "Denial of Service",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may perform Denial-of-Service (DoS) attacks to disrupt expected device functionality. Examples of DoS attacks include overwhelming the target device with a high volume of requests in a short time period and sending the target device a request it does not know how to handle. Disrupting de..."
+  },
+  "T0805": {
+    "name": "Block Serial COM",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may block access to serial COM to prevent instructions or configurations from reaching target devices. Serial Communication ports (COM) allow communication with control system devices. Devices can receive command and configuration messages over such serial COM. Devices also use serial CO..."
+  },
+  "T0894": {
+    "name": "System Binary Proxy Execution",
+    "tactics": [
+      {
+        "id": "TA0103",
+        "name": "Evasion"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may bypass process and/or signature-based defenses by proxying execution of malicious content with signed, or otherwise trusted, binaries. Binaries used in this technique are often Microsoft-signed files, indicating that they have been either downloaded from Microsoft or are already nati..."
+  },
+  "T0807": {
+    "name": "Command-Line Interface",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may utilize command-line interfaces (CLIs) to interact with systems and execute commands. CLIs provide a means of interacting with computer systems and are a common feature across many types of platforms and devices within control systems environments. (Citation: Enterprise ATT&CK Januar..."
+  },
+  "T0861": {
+    "name": "Point & Tag Identification",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may collect point and tag values to gain a more comprehensive understanding of the process environment. Points may be values such as inputs, memory locations, outputs or other process specific variables. (Citation: Dennis L. Sloatman September 2016) Tags are the identifiers given to poin..."
+  },
+  "T0816": {
+    "name": "Device Restart/Shutdown",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may forcibly restart or shutdown a device in an ICS environment to disrupt and potentially negatively impact physical processes. Methods of device restart and shutdown exist in some devices as built-in, standard functionalities. These functionalities can be executed using interactive dev..."
+  },
+  "T0863": {
+    "name": "User Execution",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may rely on a targeted organizations user interaction for the execution of malicious code. User interaction may consist of installing applications, opening email attachments, or granting higher permissions to documents. \n\nAdversaries may embed malicious code or visual basic code into fil..."
+  },
+  "T0860": {
+    "name": "Wireless Compromise",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may perform wireless compromise as a method of gaining communications and unauthorized access to a wireless network. Access to a wireless network may be gained through the compromise of a wireless device. (Citation: Alexander Bolshev, Gleb Cherbov July 2014) (Citation: Alexander Bolshev ..."
+  },
+  "T0858": {
+    "name": "Change Operating Mode",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      },
+      {
+        "id": "TA0103",
+        "name": "Evasion"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may change the operating mode of a controller to gain additional access to engineering functions such as Program Download.   Programmable controllers typically have several modes of operation that control the state of the user program and control access to the controllers API. Operating ..."
+  },
+  "T0878": {
+    "name": "Alarm Suppression",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may target protection function alarms to prevent them from notifying operators of critical conditions. Alarm messages may be a part of an overall reporting system and of particular interest for adversaries. Disruption of the alarm system does not imply the disruption of the reporting sys..."
+  },
+  "T0868": {
+    "name": "Detect Operating Mode",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may gather information about a PLCs or controllers current operating mode. Operating modes dictate what change or maintenance functions can be manipulated and are often controlled by a key switch on the PLC (e.g.,  run, prog [program], and remote). Knowledge of these states may be valuab..."
+  },
+  "T0837": {
+    "name": "Loss of Protection",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may compromise protective system functions designed to prevent the effects of faults and abnormal conditions. This can result in equipment damage, prolonged process disruptions and hazards to personnel. \n\nMany faults and abnormal conditions in process control happen too quickly for a hum..."
+  },
+  "T0801": {
+    "name": "Monitor Process State",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may gather information about the physical process state. This information may be used to gain more information about the process itself or used as a trigger for malicious actions. The sources of process state information may vary such as, OPC tags, historian data, specific PLC block info..."
+  },
+  "T0853": {
+    "name": "Scripting",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may use scripting languages to execute arbitrary code in the form of a pre-written script or in the form of user-supplied code to an interpreter. Scripting languages are programming languages that differ from compiled languages, in that scripting languages use an interpreter, instead of ..."
+  },
+  "T0888": {
+    "name": "Remote System Information Discovery",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "An adversary may attempt to get detailed information about remote systems and their peripherals, such as make/model, role, and configuration. Adversaries may use information from Remote System Information Discovery to aid in targeting and shaping follow-on behaviors. For example, the system's operat..."
+  },
+  "T0845": {
+    "name": "Program Upload",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to upload a program from a PLC to gather information about an industrial process. Uploading a program may allow them to acquire and study the underlying logic. Methods of program upload include vendor software, which enables the user to upload and read a program running on a ..."
+  },
+  "T0819": {
+    "name": "Exploit Public-Facing Application",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may leverage weaknesses to exploit internet-facing software for initial access into an industrial network. Internet-facing software may be user applications, underlying networking implementations, an assets operating system, weak defenses, etc. Targets of this technique may be intentiona..."
+  },
+  "T0811": {
+    "name": "Data from Information Repositories",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may target and collect data from information repositories. This can include sensitive data such as specifications, schematics, or diagrams of control system layouts, devices, and processes. Examples of information repositories include reference databases in the process environment, as we..."
+  },
+  "T0864": {
+    "name": "Transient Cyber Asset",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may target devices that are transient across ICS networks and external networks. Normally, transient assets are brought into an environment by authorized personnel and do not remain in that environment on a permanent basis. (Citation: North American Electric Reliability Corporation June ..."
+  },
+  "T0835": {
+    "name": "Manipulate I/O Image",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may manipulate the I/O image of PLCs through various means to prevent them from functioning as expected. Methods of I/O image manipulation may include overriding the I/O table via direct memory manipulation or using the override function used for testing PLC programs. (Citation: Dr. Kelv..."
+  },
+  "T0842": {
+    "name": "Network Sniffing",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Network sniffing is the practice of using a network interface on a computer system to monitor or capture information (Citation: Enterprise ATT&CK January 2018) regardless of whether it is the specified destination for the information. \n\nAn adversary may attempt to sniff the traffic to gain informati..."
+  },
+  "T0851": {
+    "name": "Rootkit",
+    "tactics": [
+      {
+        "id": "TA0103",
+        "name": "Evasion"
+      },
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may deploy rootkits to hide the presence of programs, files, network connections, services, drivers, and other system components. Rootkits are programs that hide the existence of malware by intercepting and modifying operating-system API calls that supply system information. Rootkits or ..."
+  },
+  "T0802": {
+    "name": "Automated Collection",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may automate collection of industrial environment information using tools or scripts. This automated collection may leverage native control protocols and tools available in the control systems environment. For example, the OPC protocol may be used to enumerate and gather information. Acc..."
+  },
+  "T0804": {
+    "name": "Block Reporting Message",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may block or prevent a reporting message from reaching its intended target. In control systems, reporting messages contain telemetry data (e.g., I/O values) pertaining to the current state of equipment and the industrial process. By blocking these reporting messages, an adversary can pot..."
+  },
+  "T0855": {
+    "name": "Unauthorized Command Message",
+    "tactics": [
+      {
+        "id": "TA0106",
+        "name": "Impair Process Control"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may send unauthorized command messages to instruct control system assets to perform actions outside of their intended functionality, or without the logical preconditions to trigger their expected function. Command messages are used in ICS networks to give direct instructions to control s..."
+  },
+  "T0809": {
+    "name": "Data Destruction",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may perform data destruction over the course of an operation. The adversary may drop or create malware, tools, or other non-native files on a target system to accomplish this, potentially leaving behind traces of malicious activities. Such non-native files and other data may be removed o..."
+  },
+  "T0832": {
+    "name": "Manipulation of View",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to manipulate the information reported back to operators or controllers. This manipulation may be short term or sustained. During this time the process itself could be in a much different state than what is reported. (Citation: Corero) (Citation: Michael J. Assante and Robert..."
+  },
+  "T0872": {
+    "name": "Indicator Removal on Host",
+    "tactics": [
+      {
+        "id": "TA0103",
+        "name": "Evasion"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to remove indicators of their presence on a system in an effort to cover their tracks. In cases where an adversary may feel detection is imminent, they may try to overwrite, delete, or cover up changes they have made to the device."
+  },
+  "T0877": {
+    "name": "I/O Image",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may seek to capture process values related to the inputs and outputs of a PLC. During the scan cycle, a PLC reads the status of all inputs and stores them in an image table. (Citation: Nanjundaiah, Vaidyanath) The image table is the PLCs internal storage location where values of inputs/o..."
+  },
+  "T0815": {
+    "name": "Denial of View",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may cause a denial of view in attempt to disrupt and prevent operator oversight on the status of an ICS environment. This may manifest itself as a temporary communication failure between a device and its control source, where the interface recovers and becomes available once the interfer..."
+  },
+  "T0871": {
+    "name": "Execution through API",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to leverage Application Program Interfaces (APIs) used for communication between control software and the hardware. Specific functionality is often coded into APIs which can be called by software to engage specific functions on a device or other software."
+  },
+  "T0862": {
+    "name": "Supply Chain Compromise",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may perform supply chain compromise to gain control systems environment access by means of infected products, software, and workflows. Supply chain compromise is the manipulation of products, such as devices or software, or their delivery mechanisms before receipt by the end consumer. Ad..."
+  },
+  "T0880": {
+    "name": "Loss of Safety",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may compromise safety system functions designed to maintain safe operation of a process when unacceptable or dangerous conditions occur. Safety systems are often composed of the same elements as control systems but have the sole purpose of ensuring the process fails in a predetermined sa..."
+  },
+  "T0828": {
+    "name": "Loss of Productivity and Revenue",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may cause loss of productivity and revenue through disruption and even damage to the availability and integrity of control system operations, devices, and related processes. This technique may manifest as a direct effect of an ICS-targeting attack or tangentially, due to an IT-targeting ..."
+  },
+  "T0865": {
+    "name": "Spearphishing Attachment",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may use a spearphishing attachment, a variant of spearphishing, as a form of a social engineering attack against specific targets. Spearphishing attachments are different from other forms of spearphishing in that they employ malware attached to an email. All forms of spearphishing are el..."
+  },
+  "T0895": {
+    "name": "Autorun Image",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [],
+    "description": "Adversaries may leverage AutoRun functionality or scripts to execute malicious code. Devices configured to enable AutoRun functionality or legacy operating systems may be susceptible to abuse of these features to run malicious code stored on various forms of removeable media (i.e., USB, Disk Images ..."
+  },
+  "T0817": {
+    "name": "Drive-by Compromise",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may gain access to a system during a drive-by compromise, when a user visits a website as part of a regular browsing session. With this technique, the user's web browser is targeted and exploited simply by visiting the compromised website. \n\nThe adversary may target a specific community,..."
+  },
+  "T0879": {
+    "name": "Damage to Property",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may cause damage and destruction of property to infrastructure, equipment, and the surrounding environment when attacking control systems. This technique may result in device and operational equipment breakdown, or represent tangential damage from other techniques used in an attack. Depe..."
+  },
+  "T0856": {
+    "name": "Spoof Reporting Message",
+    "tactics": [
+      {
+        "id": "TA0103",
+        "name": "Evasion"
+      },
+      {
+        "id": "TA0106",
+        "name": "Impair Process Control"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may spoof reporting messages in control system environments for evasion and to impair process control. In control systems, reporting messages contain telemetry data (e.g., I/O values) pertaining to the current state of equipment and the industrial process. Reporting messages are importan..."
+  },
+  "T0866": {
+    "name": "Exploitation of Remote Services",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      },
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may exploit a software vulnerability to take advantage of a programming error in a program, service, or within the operating system software or kernel itself to enable remote service abuse. A common goal for post-compromise exploitation of remote services is for initial access into and l..."
+  },
+  "T0812": {
+    "name": "Default Credentials",
+    "tactics": [
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may leverage manufacturer or supplier set default credentials on control system devices. These default credentials may have administrative permissions and may be necessary for initial configuration of the device. It is general best practice to change the passwords for these accounts as s..."
+  },
+  "T0822": {
+    "name": "External Remote Services",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may leverage external remote services as a point of initial access into your network. These services allow users to connect to internal network resources from external locations. Examples are VPNs, Citrix, and other access mechanisms. Remote service gateways often manage connections and ..."
+  },
+  "T0806": {
+    "name": "Brute Force I/O",
+    "tactics": [
+      {
+        "id": "TA0106",
+        "name": "Impair Process Control"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may repetitively or successively change I/O point values to perform an action. Brute Force I/O may be achieved by changing either a range of I/O point values or a single point value repeatedly to manipulate a process function. The adversary's goal and the information they have about the ..."
+  },
+  "T0830": {
+    "name": "Adversary-in-the-Middle",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries with privileged network access may seek to modify network traffic in real time using adversary-in-the-middle (AiTM) attacks. (Citation: Gabriel Sanchez October 2017) This type of attack allows the adversary to intercept traffic to and/or from a particular device on the network. If a AiTM..."
+  },
+  "T0820": {
+    "name": "Exploitation for Evasion",
+    "tactics": [
+      {
+        "id": "TA0103",
+        "name": "Evasion"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may exploit a software vulnerability to take advantage of a programming error in a program, service, or within the operating system software or kernel itself to evade detection. Vulnerabilities may exist in software that can be used to disable or circumvent security features.  \n\nAdversar..."
+  },
+  "T0827": {
+    "name": "Loss of Control",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may seek to achieve a sustained loss of control or a runaway condition in which operators cannot issue any commands even if the malicious interference has subsided. (Citation: Corero) (Citation: Michael J. Assante and Robert M. Lee) (Citation: Tyson Macaulay)\n\nThe German Federal Office f..."
+  },
+  "T0874": {
+    "name": "Hooking",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      },
+      {
+        "id": "TA0004",
+        "name": "Privilege Escalation"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may hook into application programming interface (API) functions used by processes to redirect calls for execution and privilege escalation means. Windows processes often leverage these API functions to perform tasks that require reusable system resources. Windows API functions are typica..."
+  },
+  "T0823": {
+    "name": "Graphical User Interface",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to gain access to a machine via a Graphical User Interface (GUI) to enhance execution capabilities. Access to a GUI allows a user to interact with a computer in a more visual manner than a CLI. A GUI allows users to move a cursor and click on interface objects, with a mouse a..."
+  },
+  "T0848": {
+    "name": "Rogue Master",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may setup a rogue master to leverage control server functions to communicate with outstations. A rogue master can be used to send legitimate control messages to other control system devices, affecting processes in unintended ways. It may also be used to disrupt network communications by ..."
+  },
+  "T0834": {
+    "name": "Native API",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may directly interact with the native OS application programming interface (API) to access system functions. Native APIs provide a controlled means of calling low-level OS services within the kernel, such as those involving hardware/devices, memory, and processes. (Citation: The MITRE Co..."
+  },
+  "T0826": {
+    "name": "Loss of Availability",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to disrupt essential components or systems to prevent owner and operator from delivering products or services. (Citation: Corero) (Citation: Michael J. Assante and Robert M. Lee) (Citation: Tyson Macaulay) \n\nAdversaries may leverage malware to delete or encrypt critical data ..."
+  },
+  "T0882": {
+    "name": "Theft of Operational Information",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may steal operational information on a production environment as a direct mission outcome for personal gain or to inform future operations. This information may include design documents, schedules, rotational data, or similar artifacts that provide insight on operations.    In the Bowman..."
+  },
+  "T0857": {
+    "name": "System Firmware",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      },
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "System firmware on modern assets is often designed with an update feature. Older device firmware may be factory installed and require special reprograming equipment. When available, the firmware update feature enables vendors to remotely patch bugs and perform upgrades. Device firmware updates are o..."
+  },
+  "T0849": {
+    "name": "Masquerading",
+    "tactics": [
+      {
+        "id": "TA0103",
+        "name": "Evasion"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may use masquerading to disguise a malicious application or executable as another file, to avoid operator and engineer suspicion. Possible disguises of these masquerading files can include commonly found programs, expected vendor executables and configuration files, and other commonplace..."
+  },
+  "T0843": {
+    "name": "Program Download",
+    "tactics": [
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may perform a program download to transfer a user program to a controller. \n\nVariations of program download, such as online edit and program append, allow a controller to continue running during the transfer and reconfiguration process without interruption to process control. However, be..."
+  },
+  "T0847": {
+    "name": "Replication Through Removable Media",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may move onto systems, such as those separated from the enterprise network, by copying malware to removable media which is inserted into the control systems environment. The adversary may rely on unknowing trusted third parties, such as suppliers or contractors with access privileges, to..."
+  },
+  "T0852": {
+    "name": "Screen Capture",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to perform screen capture of devices in the control system environment. Screenshots may be taken of workstations, HMIs, or other devices that display environment-relevant process, device, reporting, alarm, or related data. These device displays may reveal information regardin..."
+  },
+  "T0891": {
+    "name": "Hardcoded Credentials",
+    "tactics": [
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      },
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may leverage credentials that are hardcoded in software or firmware to gain an unauthorized interactive user session to an asset. Examples credentials that may be hardcoded in an asset include:\n\n* Username/Passwords\n* Cryptographic keys/Certificates\n* API tokens\n\nUnlike [Default Credenti..."
+  },
+  "T0859": {
+    "name": "Valid Accounts",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      },
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may steal the credentials of a specific user or service account using credential access techniques. In some cases, default credentials for control system devices may be publicly available. Compromised credentials may be used to bypass access controls placed on various resources on hosts ..."
+  },
+  "T0890": {
+    "name": "Exploitation for Privilege Escalation",
+    "tactics": [
+      {
+        "id": "TA0004",
+        "name": "Privilege Escalation"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may exploit software vulnerabilities in an attempt to elevate privileges. Exploitation of a software vulnerability occurs when an adversary takes advantage of a programming error in a program, service, or within the operating system software or kernel itself to execute adversary-controll..."
+  },
+  "T0846": {
+    "name": "Remote System Discovery",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to get a listing of other systems by IP address, hostname, or other logical identifier on a network that may be used for subsequent Lateral Movement or Discovery techniques. Functionality could exist within adversary tools to enable this, but utilities available on the operat..."
+  },
+  "T0884": {
+    "name": "Connection Proxy",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may use a connection proxy to direct network traffic between systems or act as an intermediary for network communications.\n\nThe definition of a proxy can also be expanded to encompass trust relationships between networks in peer-to-peer, mesh, or trusted connections between networks cons..."
+  },
+  "T0869": {
+    "name": "Standard Application Layer Protocol",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may establish command and control capabilities over commonly used application layer protocols such as HTTP(S), OPC, RDP, telnet, DNP3, and modbus. These protocols may be used to disguise adversary actions as benign network traffic. Standard protocols may be seen on their associated port ..."
+  },
+  "T0886": {
+    "name": "Remote Services",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      },
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may leverage remote services to move between assets and network segments. These services are often used to allow operators to interact with systems remotely within the network, some examples are RDP, SMB, SSH, and other similar mechanisms. (Citation: Blake Johnson, Dan Caban, Marina Krot..."
+  },
+  "T0813": {
+    "name": "Denial of Control",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may cause a denial of control to temporarily prevent operators and engineers from interacting with process controls. An adversary may attempt to deny process control access to cause a temporary loss of communication with the control device or to prevent operator adjustment of process con..."
+  },
+  "T0838": {
+    "name": "Modify Alarm Settings",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may modify alarm settings to prevent alerts that may inform operators of their presence or to prevent responses to dangerous and unintended scenarios. Reporting messages are a standard part of data acquisition in control systems. Reporting messages are used as a way to transmit system st..."
+  },
+  "T0885": {
+    "name": "Commonly Used Port",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may communicate over a commonly used port to bypass firewalls or network detection systems and to blend in with normal network activity, to avoid more detailed inspection. They may use the protocol associated with the port, or a completely different protocol. They may use commonly open p..."
+  },
+  "T0873": {
+    "name": "Project File Infection",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may attempt to infect project files with malicious code. These project files may consist of objects, program organization units, variables such as tags, documentation, and other configurations needed for PLC programs to function. (Citation: Beckhoff) Using built in functions of the engin..."
+  },
+  "T0840": {
+    "name": "Network Connection Enumeration",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may perform network connection enumeration to discover information about device communication patterns. If an adversary can inspect the state of a network connection with tools, such as Netstat(Citation: Netstat), in conjunction with [System Firmware](https://attack.mitre.org/techniques/..."
+  },
+  "T0867": {
+    "name": "Lateral Tool Transfer",
+    "tactics": [
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may transfer tools or other files from one system to another to stage adversary tools or other files over the course of an operation. (Citation: Enterprise ATT&CK) Copying of files may also be performed laterally between internal victim systems to support Lateral Movement with remote Exe..."
+  },
+  "T0839": {
+    "name": "Module Firmware",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      },
+      {
+        "id": "TA0106",
+        "name": "Impair Process Control"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may install malicious or vulnerable firmware onto modular hardware devices. Control system devices often contain modular hardware devices. These devices may have their own set of firmware that is separate from the firmware of the main control system equipment.   \n\nThis technique is simil..."
+  },
+  "T0883": {
+    "name": "Internet Accessible Device",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may gain access into industrial environments through systems exposed directly to the internet for remote access rather than through [External Remote Services](https://attack.mitre.org/techniques/T0822). Internet Accessible Devices are exposed to the internet unintentionally or intentiona..."
+  },
+  "T0893": {
+    "name": "Data from Local System",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may target and collect data from local system sources, such as file systems, configuration files, or local databases. This can include sensitive data such as specifications, schematics, or diagrams of control system layouts, devices, and processes.\n\nAdversaries may do this using [Command..."
+  },
+  "T0892": {
+    "name": "Change Credential",
+    "tactics": [
+      {
+        "id": "TA0107",
+        "name": "Inhibit Response Function"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may modify software and device credentials to prevent operator and responder access. Depending on the device, the modification or addition of this password could prevent any device configuration actions from being accomplished and may require a factory reset or replacement of hardware. T..."
+  },
+  "T0889": {
+    "name": "Modify Program",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "None"
+    ],
+    "description": "Adversaries may modify or add a program on a controller to affect how it interacts with the physical process, peripheral devices and other hosts on the network. Modification to controller programs can be accomplished using a Program Download in addition to other types of program modification such as..."
+  }
+}

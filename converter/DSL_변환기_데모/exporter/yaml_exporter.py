@@ -1,0 +1,189 @@
+"""YAML exporter for attack scenario DSL — Scenario DSL v1.1 schema."""
+import re
+import yaml
+from typing import Dict, Any, Optional
+
+
+# ── Target inference ─────────────────────────────────────────────────────────
+# 기법 ID → 실행 대상(victim/attacker)
+_TARGET_MAP: Dict[str, str] = {
+    # Initial Access / C2 / Tool Delivery: 공격자 머신에서 실행
+    "T1190": "attacker", "T1566.001": "attacker", "T1566.002": "attacker",
+    "T1133": "attacker", "T1078": "attacker", "T1105": "attacker",
+    "T1570": "attacker", "T1110.001": "attacker", "T1110.003": "attacker",
+    "T1071.001": "attacker", "T1071.004": "attacker",
+    # Discovery: 피해자 머신에서 실행 (post-exploitation)
+    "T1082": "victim", "T1016": "victim", "T1018": "victim",
+    "T1057": "victim", "T1083": "victim", "T1087": "victim",
+    "T1049": "victim", "T1033": "victim", "T1007": "victim",
+    "T1046": "victim", "T1069": "victim", "T1124": "victim",
+    # Credential Access
+    "T1003.001": "victim", "T1003.003": "victim",
+    "T1552.001": "victim", "T1552.004": "victim", "T1555": "victim",
+    # Persistence
+    "T1547.001": "victim", "T1543.003": "victim", "T1053.005": "victim",
+    "T1505.003": "victim", "T1136.001": "victim", "T1136.002": "victim",
+    # Privilege Escalation
+    "T1548.002": "victim", "T1134.001": "victim", "T1055": "victim",
+    # Defense Evasion
+    "T1562.001": "victim", "T1070.004": "victim", "T1218.011": "victim",
+    # Lateral Movement
+    "T1021.001": "victim", "T1021.002": "victim", "T1021.004": "victim",
+    # Collection / Exfiltration
+    "T1560.001": "victim", "T1005": "victim", "T1041": "victim", "T1048": "victim",
+    # Execution
+    "T1059.001": "victim", "T1059.003": "victim", "T1047": "victim",
+}
+
+_ATTACKER_SIDE_TACTICS = {"TA0001", "TA0011"}   # Initial Access, Command and Control
+
+
+def _infer_target(technique_id: str, tactic_id: str) -> str:
+    if technique_id in _TARGET_MAP:
+        return _TARGET_MAP[technique_id]
+    parent = technique_id.split(".")[0]
+    if parent != technique_id and parent in _TARGET_MAP:
+        return _TARGET_MAP[parent]
+    if tactic_id in _ATTACKER_SIDE_TACTICS:
+        return "attacker"
+    return "victim"
+
+
+# ── Safety inference ─────────────────────────────────────────────────────────
+# 기법 ID → 안전등급 (harmless / risky / destructive)
+_SAFETY_MAP: Dict[str, str] = {
+    # harmless: 읽기 전용 정찰
+    "T1082": "harmless", "T1016": "harmless", "T1018": "harmless",
+    "T1057": "harmless", "T1083": "harmless", "T1087": "harmless",
+    "T1049": "harmless", "T1033": "harmless", "T1007": "harmless",
+    "T1046": "harmless", "T1069": "harmless", "T1124": "harmless",
+    "T1552.001": "harmless", "T1552.004": "harmless",
+    # destructive: 삭제·암호화·보안 도구 비활성화
+    "T1070": "destructive",   # File Deletion (하위 포함)
+    "T1486": "destructive",   # Ransomware
+    "T1485": "destructive",   # Data Destruction
+    "T1531": "destructive",   # Account Access Removal
+    "T1562": "destructive",   # Impair Defenses (방화벽·AV 중지)
+}
+
+
+def _infer_safety(technique_id: str) -> str:
+    if technique_id in _SAFETY_MAP:
+        return _SAFETY_MAP[technique_id]
+    parent = technique_id.split(".")[0]
+    if parent != technique_id and parent in _SAFETY_MAP:
+        return _SAFETY_MAP[parent]
+    return "risky"
+
+
+# ── on_fail inference ────────────────────────────────────────────────────────
+# 초기 침투 실패 시 후속 단계가 의미 없으므로 stop
+_STOP_TACTICS = {"TA0001"}   # Initial Access
+
+
+def _infer_on_fail(technique_id: str, tactic_id: str) -> str:
+    if tactic_id in _STOP_TACTICS:
+        return "stop"
+    return "continue"
+
+
+# ── Scenario ID helper ────────────────────────────────────────────────────────
+def _make_scenario_id(name: str) -> str:
+    """시나리오 이름으로부터 파일-friendly ID 생성."""
+    slug = re.sub(r"\s+", "-", name.strip())
+    slug = re.sub(r"[^\w\-]", "", slug)
+    return f"scn-{slug[:40]}" if slug else "scn-001"
+
+
+# ── Main exporter ─────────────────────────────────────────────────────────────
+class YamlExporter:
+    """Parser 출력 dict를 Scenario DSL v1.1 YAML로 변환."""
+
+    def export(self, data: Dict[str, Any]) -> str:
+        """dict → YAML 문자열 반환."""
+        doc = self._build_v1_schema(data)
+
+        yaml.add_representer(
+            type(None),
+            lambda dumper, v: dumper.represent_scalar("tag:yaml.org,2002:null", ""),
+        )
+        return yaml.dump(
+            doc,
+            default_flow_style=False,
+            allow_unicode=True,
+            sort_keys=False,
+            indent=2,
+            width=120,
+        )
+
+    def export_to_file(self, data: Dict[str, Any], filepath: str) -> None:
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.write(self.export(data))
+
+    # ── internal ──────────────────────────────────────────────────────────────
+
+    def _build_v1_schema(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """파서 출력 dict를 Scenario DSL v1.1 구조로 변환."""
+        metadata = data.get("metadata", {})
+        raw_steps = data.get("attack_chain", [])
+
+        scenario_name = metadata.get("name", "unnamed-scenario")
+        description = metadata.get("description", "")
+
+        # objective: 설명이 있으면 한 줄 요약, 없으면 플레이스홀더
+        objective = [description] if description else ["시나리오 목표를 입력하세요"]
+
+        enhanced_steps = [
+            self._enhance_step(i + 1, step)
+            for i, step in enumerate(raw_steps)
+        ]
+
+        return {
+            "dsl_version": "scenario-dsl/1.1",
+            "scenario": {
+                "id": _make_scenario_id(scenario_name),
+                "name": scenario_name,
+                "objective": objective,
+                "scope": {
+                    "environment": "docker",
+                    "sandbox_only": True,
+                },
+                "severity": metadata.get("severity", "medium"),
+                "scenario_type": metadata.get("scenario_type", "linear"),
+                "safety_default": "risky",
+            },
+            "assets": {
+                "victim":   {"kind": "container", "selector": "victim"},
+                "attacker": {"kind": "container", "selector": "attacker"},
+            },
+            "attack_chain": enhanced_steps,
+        }
+
+    def _enhance_step(self, idx: int, step: Dict[str, Any]) -> Dict[str, Any]:
+        """개별 step에 v1.1 필드를 추가."""
+        step_num = step.get("step", idx)
+        step_id = f"step-{step_num:02d}"
+
+        technique_id = step.get("technique", {}).get("id", "")
+        tactic_id = step.get("tactic", "")
+
+        # parameters → inputs (rename, 하위 호환)
+        inputs = step.get("inputs", step.get("parameters", {})) or {}
+
+        return {
+            "id": step_id,
+            "step": step_num,
+            "name": step.get("name", ""),
+            "tactic": tactic_id,
+            "technique": step.get("technique", {}),
+            "description": step.get("description", ""),
+            "target": _infer_target(technique_id, tactic_id),
+            "inputs": inputs,
+            "template_ref": None,           # LLM 담당자가 채울 선택 필드
+            "depends_on": [],               # LLM 담당자가 채울 선택 필드
+            "control": {
+                "safety": _infer_safety(technique_id),
+                "on_fail": _infer_on_fail(technique_id, tactic_id),
+                "timeout_sec": 30,
+            },
+        }

@@ -1,0 +1,149 @@
+metadata:
+  author: LLM Generated
+  created_at: '2026-02-09T15:20:13.701899Z'
+  severity: medium
+  scenario_type: linear
+  name: 랜섬웨어 유포 조직의 기업 네트워크 침투
+  description: 본 시나리오는 랜섬웨어 조직이 기업 내부 네트워크에 침투하여 데이터를 탈취한 뒤 랜섬웨어를 배포하는 전체 공격 흐름을 기술합니다.
+attack_chain:
+- step: 1
+  name: Reconnaissance
+  tactic: TA0043
+  technique:
+    id: T1589.002
+    name: Email Addresses
+  description: '1단계 - 정찰: 공격자는 대상 기업의 외부 노출 정보를 수집합니다 LinkedIn, 채용 공고 등에서 직원 이메일 주소와 조직 구조를 파악합니다 2단계
+    - 초기 침투: 수집된 정보를 바탕으로 HR 부서에 이력서를 위장한 스피어피싱 이메일을 발송합니다('
+  parameters: {}
+- step: 2
+  name: Initial Access
+  tactic: TA0001
+  technique:
+    id: T1566.001
+    name: Spearphishing Attachment
+  description: '2단계 - 초기 침투: 수집된 정보를 바탕으로 HR 부서에 이력서를 위장한 스피어피싱 이메일을 발송합니다 첨부된 "이력서_홍길동.docx" 파일에는 악성
+    매크로가 포함되어 있습니다 3단계 - 실행: 피해자가 문서를 열면 VBA 매크로가 실행되어 PowerShell 다운로더가 동작합니다('
+  parameters:
+    filename: 이력서_홍길동.docx
+    execution_method: powershell
+- step: 3
+  name: Execution
+  tactic: TA0002
+  technique:
+    id: T1059.001
+    name: PowerShell
+  description: '3단계 - 실행: 피해자가 문서를 열면 VBA 매크로가 실행되어 PowerShell 다운로더가 동작합니다 명령어는 "powershell.exe -enc SQBFAFgA..."이며
+    2차 페이로드를 다운로드합니다 4단계 - 지속성 확보: 다운로드된 페이로드는 레지스트리 Run 키에 자동 실행 항목을 등록합니다('
+  parameters:
+    filename: 이력서_홍길동.docx
+    command: ' 파일에는 악성 매크로가 포함되어 있습니다.
+
+
+      3단계 - 실행: 피해자가 문서를 열면 VBA 매크로가 실행되어 PowerShell 다운로더가 동작합니다(T1059.001). 명령어는 '
+    execution_method: powershell
+- step: 4
+  name: Persistence
+  tactic: TA0003
+  technique:
+    id: T1547.001
+    name: Registry Run Keys / Startup Folder
+  description: '명령어는 "powershell.exe -enc SQBFAFgA..."이며 2차 페이로드를 다운로드합니다 4단계 - 지속성 확보: 다운로드된 페이로드는 레지스트리
+    Run 키에 자동 실행 항목을 등록합니다 5단계 - 방어 우회: 탐지를 피하기 위해 난독화된 PowerShell 스크립트를 사용하고 AMSI를 비활성화합니다('
+  parameters:
+    command: powershell.exe -enc SQBFAFgA...
+    execution_method: powershell
+- step: 5
+  name: Defense Evasion
+  tactic: TA0005
+  technique:
+    id: T1562.001
+    name: Disable or Modify Tools
+  description: '5단계 - 방어 우회: 탐지를 피하기 위해 난독화된 PowerShell 스크립트를 사용하고 AMSI를 비활성화합니다 Windows Defender 실시간
+    감시도 비활성화합 니다 6단계 - 자격 증명 수집: Mimikatz를 이용하여 LSASS 프로세스 메모리에서 자격 증명을 덤프합니다('
+  parameters:
+    execution_method: powershell
+- step: 6
+  name: Credential Access
+  tactic: TA0006
+  technique:
+    id: T1003.001
+    name: LSASS Memory
+  description: 'Windows Defender 실시간 감시도 비활성화합 니다 6단계 - 자격 증명 수집: Mimikatz를 이용하여 LSASS 프로세스 메모리에서 자격 증명을
+    덤프합니다 7단계 - 내부 정찰: 획득한 권한으로 Active Directory를 쿼리하여 네트워크 내 서버 목록과 공유 폴더를 열거합니다('
+  parameters:
+    execution_method: powershell
+- step: 7
+  name: Discovery
+  tactic: TA0007
+  technique:
+    id: T1018
+    name: Remote System Discovery
+  description: '7단계 - 내부 정찰: 획득한 권한으로 Active Directory를 쿼리하여 네트워크 내 서버 목록과 공유 폴더를 열거합니다 파일 서버, 백업 서버,
+    도메인 컨트롤러의 위치를 파악합니다 8단계 - 횡적 이동: 탈취한 도메인 관리자 자격 증명으로 WMI를 통해 원격 시스템에 접근합니다('
+  parameters: {}
+- step: 8
+  name: Lateral Movement
+  tactic: TA0008
+  technique:
+    id: T1021.006
+    name: Windows Remote Management
+  description: '파일 서버, 백업 서버, 도메인 컨트롤러의 위치를 파악합니다 8단계 - 횡적 이동: 탈취한 도메인 관리자 자격 증명으로 WMI를 통해 원격 시스템에 접근합니다
+    9단계 - 데이터 수집 및 유출: 파일 서버에서 "C:\Shares\Finance\*.xlsx" 경로의 재무 데이터를 압축하여 수집합니다('
+  parameters:
+    filename: C:\Shares\Finance\*.xlsx
+    command: C:\Shares\Finance\*.xlsx
+    compression: zip
+- step: 9
+  name: Collection
+  tactic: TA0009
+  technique:
+    id: T1560.001
+    name: Archive via Utility
+  description: '8단계 - 횡적 이동: 탈취한 도메인 관리자 자격 증명으로 WMI를 통해 원격 시스템에 접근합니다(T1021.006) 9단계 - 데이터 수집 및 유출: 파일
+    서버에서 "C:\Shares\Finance\*.xlsx" 경로의 재무 데이터를 압축하여 수집합니다 수집된 데이터는 HTTPS를 통해 "https://storage.evil-cloud.net/upload"
+    C2 서버로 유출합니다('
+  parameters:
+    c2_url: https://storage.evil-cloud.net/upload"
+    filename: C:\Shares\Finance\*.xlsx
+    command: C:\Shares\Finance\*.xlsx
+    protocol: HTTPS
+    compression: zip
+- step: 10
+  name: Exfiltration
+  tactic: TA0010
+  technique:
+    id: T1048.002
+    name: Exfiltration Over Asymmetric Encrypted Non-C2 Protocol
+  description: '9단계 - 데이터 수집 및 유출: 파일 서버에서 "C:\Shares\Finance\*.xlsx" 경로의 재무 데이터를 압축하여 수집합니다(T1560.001)
+    수집된 데이터는 HTTPS를 통해 "https://storage.evil-cloud.net/upload" C2 서버로 유출합니다 10단계 - 영향: 최종적으로 모든 접근 가능한
+    시스템에 랜섬웨어를 배포하여 파일을 암호화합니다('
+  parameters:
+    c2_url: https://storage.evil-cloud.net/upload"
+    filename: C:\Shares\Finance\*.xlsx
+    command: C:\Shares\Finance\*.xlsx
+    protocol: HTTPS
+    compression: zip
+- step: 11
+  name: Impact
+  tactic: TA0040
+  technique:
+    id: T1486
+    name: Data Encrypted for Impact
+  description: 'C:\Shares\Finance\*.xlsx" 경로의 재무 데이터를 압축하여 수집합니다(T1560.001) 수집된 데이터는 HTTPS를 통해 "https://storage.evil-cloud.net/upload"
+    C2 서버로 유출합니다(T1048.002) 10단계 - 영향: 최종적으로 모든 접근 가능한 시스템에 랜섬웨어를 배포하여 파일을 암호화합니다'
+  parameters:
+    c2_url: https://storage.evil-cloud.net/upload"
+    protocol: HTTPS
+    compression: zip
+- step: 12
+  name: Impact
+  tactic: TA0040
+  technique:
+    id: T1490
+    name: Inhibit System Recovery
+  description: '수집된 데이터는 HTTPS를 통해 "https://storage.evil-cloud.net/upload" C2 서버로 유출합니다(T1048.002) 10단계
+    - 영향: 최종적으로 모든 접근 가능한 시스템에 랜섬웨어를 배포하여 파일을 암호화합니다(T1486) 볼륨 섀도 복사본을 삭제하여 복구를 방해합니다'
+  parameters:
+    c2_url: https://storage.evil-cloud.net/upload"
+    protocol: HTTPS
+    compression: zip

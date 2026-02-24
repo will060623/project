@@ -1,0 +1,8 @@
+시나리오: 금융기관 대상 랜섬웨어 공격
+먼저 초기 접근을 위해 취약한 공개 서비스를 악용합니다(T1190 - Exploit Public-Facing Application). 공격자는 패치되지 않은 Apache Struts 취약점(CVE-2017-5638)을 이용하여 웹 서버에 침투합니다. 공격 URL은 "http://target-bank.com/upload.action"입니다.
+웹셸을 설치하여 지속적인 접근을 확보합니다(T1505.003 - Server Software Component: Web Shell). "shell.jsp" 파일을 "/var/www/html/assets/" 경로에 업로드하여 원격 명령 실행이 가능하도록 합니다.
+다음으로 내부 정찰을 수행합니다(T1018 - Remote System Discovery). "net view /domain" 및 "nltest /dclist:" 명령어를 실행하여 도메인 컨트롤러와 네트워크 구조를 파악합니다.
+자격증명 탈취를 위해 메모리 덤프를 수행합니다(T1003.001 - OS Credential Dumping: LSASS Memory). Mimikatz를 사용하여 "sekurlsa::logonpasswords" 명령을 실행하고 관리자 계정 정보를 획득합니다.
+횡적 이동을 위해 원격 데스크톱 프로토콜을 사용합니다(T1021.001 - Remote Services: Remote Desktop Protocol). 탈취한 관리자 자격증명으로 "mstsc.exe /v:192.168.10.50"을 통해 파일 서버에 접속합니다.
+지속성 확보를 위해 레지스트리 Run 키를 수정합니다(T1547.001 - Boot or Logon Autostart Execution: Registry Run Keys). "HKCU\Software\Microsoft\Windows\CurrentVersion\Run"에 악성 실행파일 경로를 등록합니다.
+마지막으로 랜섬웨어를 배포하여 데이터를 암호화합니다(T1486 - Data Encrypted for Impact). "C:", "D:" 드라이브의 모든 파일을 AES-256으로 암호화하고 확장자를 ".locked"로 변경한 후, 랜섬노트 "README_DECRYPT.txt"를 각 폴더에 생성합니다.
