@@ -270,7 +270,20 @@ Output ONLY the YAML block. No markdown, no explanations."""
                 content = remaining.split('```', 1)[0].strip()
                 logger.debug("Extracted content from generic code block")
 
-            data = yaml.safe_load(content)
+            # 파싱 전 YAML 시작점 탐색 폴백:
+            # LLM이 YAML 앞에 설명 텍스트를 추가한 경우 (e.g. "Here is:\nscenario: ...")
+            # scenario: 또는 tests: 로 시작하는 첫 번째 줄부터 잘라냄
+            try:
+                data = yaml.safe_load(content)
+            except yaml.YAMLError:
+                lines = content.split('\n')
+                for i, line in enumerate(lines):
+                    stripped = line.strip()
+                    if stripped.startswith('scenario:') or stripped.startswith('tests:') or stripped == '---':
+                        content = '\n'.join(lines[i:])
+                        logger.debug(f"Trimmed preamble, restarting parse from line {i}")
+                        break
+                data = yaml.safe_load(content)  # 두 번째 시도, 실패 시 YAMLError 전파
 
             if not isinstance(data, dict):
                 raise GenerationError(f"Invalid structure: expected dict, got {type(data)}")
