@@ -174,8 +174,8 @@ class TestPromptBuilder:
         assert "Objective:" in user_p
         assert "Number of steps:" in user_p
         assert "Available TTPs:" in user_p
-        assert "Generate a scenario" in user_p
-        assert "Output only valid YAML" in user_p
+        assert "Generate a Playbook YAML" in user_p
+        assert "Output ONLY the YAML block" in user_p
 
     def test_build_prompt_platform_filters_ttps(self):
         """platform 지정 시 해당 플랫폼 TTP만 포함"""

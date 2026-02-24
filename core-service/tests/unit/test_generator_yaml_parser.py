@@ -72,7 +72,7 @@ tests:
         scenario = generator._parse_llm_response(response)
 
         assert len(scenario.steps) == 1
-        assert scenario.steps[0].parameters['expected_output'] == ""
+        assert scenario.steps[0].parameters['expected_output'] is None
 
     def test_parse_playbook_default_scenario_name(self):
         """scenario 필드 없으면 기본값 사용"""

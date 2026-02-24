@@ -184,13 +184,8 @@ Objective: {objective}
 Available TTPs:
 {ttp_list}
 
-Generate a scenario following the ATT&CK kill chain. Each step should include:
-- description: Detailed explanation in English (2-3 sentences)
-- technique: Technique ID and name (format: "T1059.001 - PowerShell")
-- parameters: Relevant parameters as key-value pairs
-
-Output only valid YAML or JSON, no additional text.
-If using YAML, quote strings containing colons."""
+Generate a Playbook YAML following the ATT&CK kill chain.
+Output ONLY the YAML block. No markdown, no explanations."""
 
         logger.info(f"Prompt built: system={len(system_prompt)} chars, user={len(user_prompt)} chars")
         return system_prompt, user_prompt
@@ -291,13 +286,14 @@ If using YAML, quote strings containing colons."""
                     continue
 
                 command = str(test_dict.get('command', ''))
+                expected_output = test_dict.get('expected_output')
                 step = AttackStep(
                     description=command,
                     technique=str(test_dict.get('technique', 'T0000')),
                     parameters={
                         'command': command,
                         'target': str(test_dict.get('target', 'victim')),
-                        'expected_output': str(test_dict.get('expected_output', '')),
+                        'expected_output': str(expected_output) if expected_output is not None else None,
                     }
                 )
                 steps.append(step)

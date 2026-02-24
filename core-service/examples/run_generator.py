@@ -6,6 +6,7 @@ LLM을 사용하여 공격 시나리오를 생성합니다.
 
 import sys
 import json
+import yaml
 from pathlib import Path
 
 # 프로젝트 경로 추가
@@ -152,9 +153,8 @@ API 키: GROQ_API_KEY 환경변수 또는 직접 입력
         ]
     }
 
-    import yaml as _yaml
     with open(output_path, 'w', encoding='utf-8') as f:
-        _yaml.dump(playbook_dict, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        yaml.dump(playbook_dict, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
 
     logger.info(f"✓ Scenario saved to: {output_path}")
 
