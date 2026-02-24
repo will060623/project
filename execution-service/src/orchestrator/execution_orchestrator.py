@@ -20,7 +20,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from shared.exceptions import DockerError
+from shared.exceptions import DockerError, VMError
 from shared.models import (
     ExecuteRequest,
     ExecutionMode,
@@ -35,6 +35,7 @@ from common.safety_guard import CommandVerdict, SafetyGuard
 from common.template_resolver import build_variable_context, resolve_command
 from docker_executor.docker_executor import DockerExecutor
 from orchestrator.selector import select_execution_mode
+from vm_executor.vm_executor import VMExecutor
 
 logger = structlog.get_logger(__name__)
 
@@ -54,10 +55,13 @@ class ExecutionOrchestrator:
     def __init__(self) -> None:
         self._safety_guard = SafetyGuard()
         self._docker_executor: Optional[DockerExecutor] = None
+        self._vm_executor: Optional[VMExecutor] = None
         self._executions: dict[str, ExecutionResult] = {}
         self._lock = threading.Lock()
         self._env_lock = threading.RLock()
+        self._vm_env_lock = threading.RLock()
         self._active_executions = 0
+        self._active_vm_executions = 0
         self._cancelled: set[str] = set()
 
     @property
@@ -67,6 +71,14 @@ class ExecutionOrchestrator:
             if self._docker_executor is None:
                 self._docker_executor = DockerExecutor()
             return self._docker_executor
+
+    @property
+    def vm_executor(self) -> VMExecutor:
+        """VM Executor를 lazy-init으로 생성 (스레드 안전)."""
+        with self._vm_env_lock:
+            if self._vm_executor is None:
+                self._vm_executor = VMExecutor()
+            return self._vm_executor
 
     def _generate_exec_id(self) -> str:
         """충돌 없는 exec_id를 생성한다."""
@@ -166,6 +178,28 @@ class ExecutionOrchestrator:
                     logger.info("docker_environment_cleaned_up")
                 except Exception as e:
                     logger.warning("cleanup_failed", error=str(e))
+
+    def _acquire_vm_env(self, exec_id: str) -> None:
+        """VM 환경을 사용하기 전에 호출. 필요 시 시작하고 레퍼런스를 증가시킨다."""
+        with self._vm_env_lock:
+            self._active_vm_executions += 1
+            try:
+                if not self.vm_executor.is_environment_running():
+                    self.vm_executor.start_environment(exec_id=exec_id)
+            except Exception:
+                self._active_vm_executions -= 1
+                raise
+
+    def _release_vm_env(self, cleanup: bool) -> None:
+        """VM 환경 사용 완료 시 호출. cleanup이 True이고 마지막 사용자면 정리한다."""
+        with self._vm_env_lock:
+            self._active_vm_executions = max(0, self._active_vm_executions - 1)
+            if cleanup and self._active_vm_executions == 0:
+                try:
+                    self.vm_executor.stop_environment()
+                    logger.info("vm_environment_cleaned_up")
+                except Exception as e:
+                    logger.warning("vm_cleanup_failed", error=str(e))
 
     def setup_environment(self) -> None:
         """외부 요청으로 Docker 환경을 시작한다.
@@ -336,6 +370,7 @@ class ExecutionOrchestrator:
         )
 
         needs_docker = False
+        needs_vm = False
         for step in resolved_tests:
             mode = select_execution_mode(
                 technique=step.technique,
@@ -350,7 +385,10 @@ class ExecutionOrchestrator:
                     CommandVerdict.WARN_VM_ONLY,
                 ):
                     needs_docker = True
-                    break
+            elif mode == ExecutionMode.VM:
+                safety_result = self._safety_guard.check(step.command, mode.value)
+                if safety_result.verdict != CommandVerdict.BLOCK:
+                    needs_vm = True
 
         # Docker 환경 시작 (필요 시, 레퍼런스 카운팅)
         if needs_docker:
@@ -384,6 +422,24 @@ class ExecutionOrchestrator:
                 self._evict_old_executions()
                 self._persist_result(result)
                 return result
+
+        # VM 환경 시작 (필요 시)
+        if needs_vm:
+            try:
+                self._acquire_vm_env(exec_id)
+            except Exception as e:
+                steps.append(
+                    StepResult(
+                        technique="SETUP",
+                        command="qemu-system-x86_64 (VM 시작)",
+                        execution_mode=ExecutionMode.VM,
+                        status=ExecutionStatus.FAILED,
+                        error=str(e),
+                    )
+                )
+                # VM 실패해도 Docker step은 실행 가능 — needs_vm만 해제
+                needs_vm = False
+                logger.warning("vm_setup_failed", exec_id=exec_id, error=str(e))
 
         try:
             # 각 단계 실행
@@ -457,22 +513,26 @@ class ExecutionOrchestrator:
                     continue
 
                 if safety_result.verdict == CommandVerdict.WARN_VM_ONLY:
-                    step_result = StepResult(
-                        technique=step.technique,
-                        command=step.command,
-                        execution_mode=mode,
-                        status=ExecutionStatus.BLOCKED,
-                        error=safety_result.reason,
-                    )
-                    steps.append(step_result)
-                    self._update_running_steps(exec_id, steps)
-                    all_success = False
-                    logger.warning(
-                        "step_vm_only_warning",
-                        technique=step.technique,
-                        reason=safety_result.reason,
-                    )
-                    continue
+                    if mode == ExecutionMode.VM:
+                        # VM 모드에서는 VM 전용 명령어 허용 (ALLOW로 처리)
+                        pass
+                    else:
+                        step_result = StepResult(
+                            technique=step.technique,
+                            command=step.command,
+                            execution_mode=mode,
+                            status=ExecutionStatus.BLOCKED,
+                            error=safety_result.reason,
+                        )
+                        steps.append(step_result)
+                        self._update_running_steps(exec_id, steps)
+                        all_success = False
+                        logger.warning(
+                            "step_vm_only_warning",
+                            technique=step.technique,
+                            reason=safety_result.reason,
+                        )
+                        continue
 
                 # 실행 (남은 시간과 per-step timeout 중 작은 값 사용)
                 step_timeout = max(1, min(per_step_timeout, int(remaining)))
@@ -486,14 +546,26 @@ class ExecutionOrchestrator:
                     step_result = self.docker_executor.execute_step(
                         step, timeout=step_timeout
                     )
+                elif mode == ExecutionMode.VM:
+                    if not needs_vm or not self.vm_executor.is_environment_running():
+                        step_result = StepResult(
+                            technique=step.technique,
+                            command=step.command,
+                            execution_mode=ExecutionMode.VM,
+                            status=ExecutionStatus.FAILED,
+                            error="VM 환경이 실행 중이 아님 (시작 실패 또는 미지원)",
+                        )
+                    else:
+                        step_result = self.vm_executor.execute_step(
+                            step, timeout=step_timeout
+                        )
                 else:
-                    # VM Executor는 아직 미구현
                     step_result = StepResult(
                         technique=step.technique,
                         command=step.command,
-                        execution_mode=ExecutionMode.VM,
+                        execution_mode=mode,
                         status=ExecutionStatus.FAILED,
-                        error="VM Executor 미구현",
+                        error=f"지원하지 않는 실행 모드: {mode.value}",
                     )
 
                 # expected_output 검증: exit 0이어도 출력이 기대 패턴과 불일치하면 FAILED
@@ -535,6 +607,8 @@ class ExecutionOrchestrator:
 
         finally:
             # 레퍼런스 카운팅으로 안전한 환경 정리
+            if needs_vm:
+                self._release_vm_env(cleanup=request.options.cleanup)
             if needs_docker:
                 self._release_docker_env(cleanup=request.options.cleanup)
 
