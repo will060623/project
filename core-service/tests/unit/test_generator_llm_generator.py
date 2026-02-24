@@ -113,21 +113,21 @@ class TestLLMGenerator:
             )
         ]
 
-        # technique 필드 사용 (validate_scenario의 ID 검증 통과를 위해)
+        # Playbook YAML 형식 (tests 배열, command/target/expected_output)
         yaml_response = """
-scenario_name: Mock Generated Scenario
-description: A test scenario
-steps:
-  - technique: "T1059 - Command Execution"
-    description: Execute malicious code
-    parameters: {}
+scenario: Mock Generated Scenario
+tests:
+  - technique: T1059
+    command: "bash -c 'id'"
+    target: victim
+    expected_output: "uid="
 """
 
         with patch.object(generator, '_generate_with_llm', return_value=yaml_response):
             scenario = generator.generate_scenario("test attack", ttps, num_steps=3)
 
         assert scenario.scenario_name == "Mock Generated Scenario"
-        assert scenario.description == "A test scenario"
         assert len(scenario.steps) == 1
-        assert "T1059" in scenario.steps[0].technique
-        assert scenario.steps[0].description == "Execute malicious code"
+        assert scenario.steps[0].technique == "T1059"
+        assert scenario.steps[0].parameters['command'] == "bash -c 'id'"
+        assert scenario.steps[0].parameters['target'] == "victim"
