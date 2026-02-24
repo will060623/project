@@ -1,0 +1,1835 @@
+{
+  "T1603": {
+    "name": "Scheduled Task/Job",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      },
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may abuse task scheduling functionality to facilitate initial or recurring execution of malicious code. On Android and iOS, APIs and libraries exist to facilitate scheduling tasks to execute at a specified date, time, or interval.\n\nOn Android, the `WorkManager` API allows asynchronous ta..."
+  },
+  "T1638": {
+    "name": "Adversary-in-the-Middle",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may attempt to position themselves between two or more networked devices to support follow-on behaviors such as [Transmitted Data Manipulation](https://attack.mitre.org/techniques/T1565/002) or [Endpoint Denial of Service](https://attack.mitre.org/techniques/T1642).  \n\n \n\n[Adversary-in-t..."
+  },
+  "T1626": {
+    "name": "Abuse Elevation Control Mechanism",
+    "tactics": [
+      {
+        "id": "TA0004",
+        "name": "Privilege Escalation"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may circumvent mechanisms designed to control elevated privileges to gain higher-level permissions. Most modern systems contain native elevation control mechanisms that are intended to limit privileges that a user can gain on a machine. Authorization has to be granted to specific users i...",
+    "sub_techniques": {
+      "T1626.001": {
+        "name": "Device Administrator Permissions",
+        "tactics": [
+          {
+            "id": "TA0004",
+            "name": "Privilege Escalation"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may abuse Android’s device administration API to obtain a higher degree of control over the device. By abusing the API, adversaries can perform several nefarious actions, such as resetting the device’s password for [Endpoint Denial of Service](https://attack.mitre.org/techniques/T1642), ..."
+      }
+    }
+  },
+  "T1663": {
+    "name": "Remote Access Software",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may use legitimate remote access software, such as `VNC`, `TeamViewer`, `AirDroid`, `AirMirror`, etc., to establish an interactive command and control channel to target mobile devices.  \n\nRemote access applications may be installed and used post-compromise as an alternate communication c..."
+  },
+  "T1630": {
+    "name": "Indicator Removal on Host",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "iOS",
+      "Android"
+    ],
+    "description": "Adversaries may delete, alter, or hide generated artifacts on a device, including files, jailbreak status, or the malicious application itself. These actions may interfere with event collection, reporting, or other notifications used to detect intrusion activity. This may compromise the integrity of...",
+    "sub_techniques": {
+      "T1630.001": {
+        "name": "Uninstall Malicious Application",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may include functionality in malware that uninstalls the malicious application from the device. This can be achieved by: \n \n* Abusing device owner permissions to perform silent uninstallation using device owner API calls. \n* Abusing root permissions to delete files from the filesystem. \n..."
+      },
+      "T1630.003": {
+        "name": "Disguise Root/Jailbreak Indicators",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "An adversary could use knowledge of the techniques used by security software to evade detection.(Citation: Brodie)(Citation: Tan) For example, some mobile security products perform compromised device detection by searching for particular artifacts such as an installed \"su\" binary, but that check cou..."
+      },
+      "T1630.002": {
+        "name": "File Deletion",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may wipe a device or delete individual files in order to manipulate external outcomes or hide activity. An application must have administrator access to fully wipe the device, while individual files may not require special permissions to delete depending on their storage location.(Citati..."
+      }
+    }
+  },
+  "T1474": {
+    "name": "Supply Chain Compromise",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may manipulate products or product delivery mechanisms prior to receipt by a final consumer for the purpose of data or system compromise.\n\nSupply chain compromise can take place at any stage of the supply chain including:\n\n* Manipulation of development tools\n* Manipulation of a developme...",
+    "sub_techniques": {
+      "T1474.001": {
+        "name": "Compromise Software Dependencies and Development Tools",
+        "tactics": [
+          {
+            "id": "TA0001",
+            "name": "Initial Access"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may manipulate products or product delivery mechanisms prior to receipt by a final consumer for the purpose of data or system compromise. Applications often depend on external software to function properly. Popular open source projects that are used as dependencies in many applications m..."
+      },
+      "T1474.003": {
+        "name": "Compromise Software Supply Chain",
+        "tactics": [
+          {
+            "id": "TA0001",
+            "name": "Initial Access"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may manipulate application software prior to receipt by a final consumer for the purpose of data or system compromise. Supply chain compromise of software can take place in a number of ways, including manipulation of the application source code, manipulation of the update/distribution me..."
+      },
+      "T1474.002": {
+        "name": "Compromise Hardware Supply Chain",
+        "tactics": [
+          {
+            "id": "TA0001",
+            "name": "Initial Access"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may manipulate hardware components in products prior to receipt by a final consumer for the purpose of data or system compromise. By modifying hardware or firmware in the supply chain, adversaries can insert a backdoor into consumer networks that may be difficult to detect and give the a..."
+      }
+    }
+  },
+  "T1636": {
+    "name": "Protected User Data",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may utilize standard operating system APIs to collect data from permission-backed data stores on a device, such as the calendar or contact list. These permissions need to be declared ahead of time. On Android, they must be included in the application’s manifest. On iOS, they must be incl...",
+    "sub_techniques": {
+      "T1636.002": {
+        "name": "Call Log",
+        "tactics": [
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may utilize standard operating system APIs to gather call log data. On Android, this can be accomplished using the Call Log Content Provider. iOS provides no standard API to access the call log. \n\n \n\nIf the device has been jailbroken or rooted, an adversary may be able to access the [Cal..."
+      },
+      "T1636.005": {
+        "name": "Accounts",
+        "tactics": [
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may utilize standard operating system APIs to gather account data. On Android, this can be accomplished by using the AccountManager API. For example, adversaries may use the `getAccounts()` method to list all accounts.(Citation: Android_AccountManager_Feb2025) On iOS, this can be accompl..."
+      },
+      "T1636.001": {
+        "name": "Calendar Entries",
+        "tactics": [
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may utilize standard operating system APIs to gather calendar entry data. On Android, this can be accomplished using the Calendar Content Provider. On iOS, this can be accomplished using the `EventKit` framework. \n\n \n\nIf the device has been jailbroken or rooted, an adversary may be able ..."
+      },
+      "T1636.004": {
+        "name": "SMS Messages",
+        "tactics": [
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may utilize standard operating system APIs to gather SMS messages. On Android, this can be accomplished using the SMS Content Provider. iOS provides no standard API to access SMS messages. \n\nIf the device has been jailbroken or rooted, an adversary may be able to access [SMS Messages](ht..."
+      },
+      "T1636.003": {
+        "name": "Contact List",
+        "tactics": [
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may utilize standard operating system APIs to gather contact list data. On Android, this can be accomplished using the Contacts Content Provider. On iOS, this can be accomplished using the `Contacts` framework. \n\n \n\nIf the device has been jailbroken or rooted, an adversary may be able to..."
+      }
+    }
+  },
+  "T1418": {
+    "name": "Software Discovery",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may attempt to get a listing of applications that are installed on a device. Adversaries may use the information from [Software Discovery](https://attack.mitre.org/techniques/T1418) during automated discovery to shape follow-on behaviors, including whether or not to fully infect the targ...",
+    "sub_techniques": {
+      "T1418.001": {
+        "name": "Security Software Discovery",
+        "tactics": [
+          {
+            "id": "TA0007",
+            "name": "Discovery"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may attempt to get a listing of security applications and configurations that are installed on a device. This may include things such as mobile security products. Adversaries may use the information from [Security Software Discovery](https://attack.mitre.org/techniques/T1418/001) during ..."
+      }
+    }
+  },
+  "T1424": {
+    "name": "Process Discovery",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may attempt to get information about running processes on a device. Information obtained could be used to gain an understanding of common software/applications running on devices within a network. Adversaries may use the information from [Process Discovery](https://attack.mitre.org/techn..."
+  },
+  "T1629": {
+    "name": "Impair Defenses",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may maliciously modify components of a victim environment in order to hinder or disable defensive mechanisms. This not only involves impairing preventative defenses, such as anti-virus, but also detection capabilities that defenders can use to audit activity and identify malicious behavi...",
+    "sub_techniques": {
+      "T1629.003": {
+        "name": "Disable or Modify Tools",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may disable security tools to avoid potential detection of their tools and activities. This can take the form of disabling security software, modifying SELinux configuration, or other methods to interfere with security tools scanning or reporting information. This is typically done by ab..."
+      },
+      "T1629.002": {
+        "name": "Device Lockout",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "An adversary may seek to inhibit user interaction by locking the legitimate user out of the device. This is typically accomplished by requesting device administrator permissions and then locking the screen using `DevicePolicyManager.lockNow()`. Other novel techniques for locking the user out of the ..."
+      },
+      "T1629.001": {
+        "name": "Prevent Application Removal",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may abuse the Android device administration API to prevent the user from uninstalling a target application. In earlier versions of Android, device administrator applications needed their administration capabilities explicitly deactivated by the user before the application could be uninst..."
+      }
+    }
+  },
+  "T1453": {
+    "name": "Abuse Accessibility Features",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      },
+      {
+        "id": "TA0006",
+        "name": "Credential Access"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may abuse accessibility features in Android devices to steal sensitive data and to spread malware to other devices. Accessibility features in Android are designed to assist users with disabilities, performing a variety of tasks, such as using Action Blocks to control lightbulbs, and chan..."
+  },
+  "T1428": {
+    "name": "Exploitation of Remote Services",
+    "tactics": [
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may exploit remote services of enterprise servers, workstations, or other resources to gain unauthorized access to internal systems once inside of a network. Adversaries may exploit remote services by taking advantage of a mobile device’s access to an internal enterprise network through ..."
+  },
+  "T1635": {
+    "name": "Steal Application Access Token",
+    "tactics": [
+      {
+        "id": "TA0006",
+        "name": "Credential Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries can steal user application access tokens as a means of acquiring credentials to access remote systems and resources. This can occur through social engineering or URI hijacking and typically requires user action to grant access, such as through a system “Open With” dialogue.  \n\nApplicatio...",
+    "sub_techniques": {
+      "T1635.001": {
+        "name": "URI Hijacking",
+        "tactics": [
+          {
+            "id": "TA0006",
+            "name": "Credential Access"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may register Uniform Resource Identifiers (URIs) to intercept sensitive data. \n\nApplications regularly register URIs with the operating system to act as a response handler for various actions, such as logging into an app using an external account via single sign-on. This allows redirecti..."
+      }
+    }
+  },
+  "T1633": {
+    "name": "Virtualization/Sandbox Evasion",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may employ various means to detect and avoid virtualization and analysis environments. This may include changing behaviors after checking for the presence of artifacts indicative of a virtual machine environment (VME) or sandbox. If the adversary detects a VME, they may alter their malwa...",
+    "sub_techniques": {
+      "T1633.001": {
+        "name": "System Checks",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may employ various system checks to detect and avoid virtualization and analysis environments. This may include changing behavior after checking for the presence of artifacts indicative of a virtual environment or sandbox. If the adversary detects a virtual environment, they may alter th..."
+      }
+    }
+  },
+  "T1661": {
+    "name": "Application Versioning",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      },
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "An adversary may push an update to a previously benign application to add malicious code. This can be accomplished by pushing an initially benign, functional application to a trusted application store, such as the Google Play Store or the Apple App Store. This allows the adversary to establish a tru..."
+  },
+  "T1623": {
+    "name": "Command and Scripting Interpreter",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may abuse command and script interpreters to execute commands, scripts, or binaries. These interfaces and languages provide ways of interacting with computer systems and are a common feature across many different platforms. Most systems come with some built-in command-line interface and ...",
+    "sub_techniques": {
+      "T1623.001": {
+        "name": "Unix Shell",
+        "tactics": [
+          {
+            "id": "TA0002",
+            "name": "Execution"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may abuse Unix shell commands and scripts for execution. Unix shells are the underlying command prompts on Android and iOS devices. Unix shells can control every aspect of a system, with certain commands requiring elevated privileges that are only accessible if the device has been rooted..."
+      }
+    }
+  },
+  "T1544": {
+    "name": "Ingress Tool Transfer",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may transfer tools or other files from an external system onto a compromised device to facilitate follow-on actions. Files may be copied from an external adversary-controlled system through the command and control channel  or through alternate protocols with another tool such as FTP."
+  },
+  "T1637": {
+    "name": "Dynamic Resolution",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may dynamically establish connections to command and control infrastructure to evade common detections and remediations. This may be achieved by using malware that shares a common algorithm with the infrastructure the adversary uses to receive the malware's communications. This algorithm...",
+    "sub_techniques": {
+      "T1637.001": {
+        "name": "Domain Generation Algorithms",
+        "tactics": [
+          {
+            "id": "TA0011",
+            "name": "Command and Control"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may use [Domain Generation Algorithms](https://attack.mitre.org/techniques/T1637/001) (DGAs) to procedurally generate domain names for uses such as command and control communication   or malicious application distribution.(Citation: securelist rotexy 2018)\n\nDGAs increase the difficulty f..."
+      }
+    }
+  },
+  "T1423": {
+    "name": "Network Service Scanning",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may attempt to get a listing of services running on remote hosts, including those that may be vulnerable to remote software exploitation. Methods to acquire this information include port scans and vulnerability scans from the mobile device. This technique may take advantage of the mobile..."
+  },
+  "T1646": {
+    "name": "Exfiltration Over C2 Channel",
+    "tactics": [
+      {
+        "id": "TA0010",
+        "name": "Exfiltration"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may steal data by exfiltrating it over an existing command and control channel. Stolen data is encoded into the normal communications channel using the same protocol as command and control communications."
+  },
+  "T1404": {
+    "name": "Exploitation for Privilege Escalation",
+    "tactics": [
+      {
+        "id": "TA0004",
+        "name": "Privilege Escalation"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may exploit software vulnerabilities in order to elevate privileges. Exploitation of a software vulnerability occurs when an adversary takes advantage of a programming error in an application, service, within the operating system software, or kernel itself to execute adversary-controlled..."
+  },
+  "T1616": {
+    "name": "Call Control",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      },
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      },
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may make, forward, or block phone calls without user authorization. This could be used for adversary goals such as audio surveillance, blocking or forwarding calls from the device owner, or C2 communication.\n\nSeveral permissions may be used to programmatically control phone calls, includ..."
+  },
+  "T1517": {
+    "name": "Access Notifications",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      },
+      {
+        "id": "TA0006",
+        "name": "Credential Access"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may collect data within notifications sent by the operating system or other applications. Notifications may contain sensitive data such as one-time authentication codes sent over SMS, email, or other mediums. In the case of Credential Access, adversaries may attempt to intercept one-time..."
+  },
+  "T1639": {
+    "name": "Exfiltration Over Alternative Protocol",
+    "tactics": [
+      {
+        "id": "TA0010",
+        "name": "Exfiltration"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may steal data by exfiltrating it over a different protocol than that of the existing command and control channel. The data may also be sent to an alternate network location from the main command and control server. \n\nAlternate protocols include FTP, SMTP, HTTP/S, DNS, SMB, or any other ...",
+    "sub_techniques": {
+      "T1639.001": {
+        "name": "Exfiltration Over Unencrypted Non-C2 Protocol",
+        "tactics": [
+          {
+            "id": "TA0010",
+            "name": "Exfiltration"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may steal data by exfiltrating it over an un-encrypted network protocol other than that of the existing command and control channel. The data may also be sent to an alternate network location from the main command and control server.\n\nAdversaries may opt to obfuscate this data, without t..."
+      }
+    }
+  },
+  "T1398": {
+    "name": "Boot or Logon Initialization Scripts",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may use scripts automatically executed at boot or logon initialization to establish persistence. Initialization scripts are part of the underlying operating system and are not accessible to the user unless the device has been rooted or jailbroken. "
+  },
+  "T1627": {
+    "name": "Execution Guardrails",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may use execution guardrails to constrain execution or actions based on adversary supplied and environment specific conditions that are expected to be present on the target. Guardrails ensure that a payload only executes against an intended target and reduces collateral damage from an ad...",
+    "sub_techniques": {
+      "T1627.001": {
+        "name": "Geofencing",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may use a device’s geographical location to limit certain malicious behaviors. For example, malware operators may limit the distribution of a second stage payload to certain geographic regions.(Citation: Lookout eSurv)\n\n[Geofencing](https://attack.mitre.org/techniques/T1627/001) is accom..."
+      }
+    }
+  },
+  "T1645": {
+    "name": "Compromise Client Software Binary",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may modify system software binaries to establish persistent access to devices. System software binaries are used by the underlying operating system and users over adb or terminal emulators. \n\nAdversaries may make modifications to client software binaries to carry out malicious tasks when..."
+  },
+  "T1575": {
+    "name": "Native API",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      },
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may use Android’s Native Development Kit (NDK) to write native functions that can achieve execution of binaries or functions. Like system calls on a traditional desktop operating system, native code achieves execution on a lower level than normal Android SDK calls.\n\nThe NDK allows develo..."
+  },
+  "T1658": {
+    "name": "Exploitation for Client Execution",
+    "tactics": [
+      {
+        "id": "TA0002",
+        "name": "Execution"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may exploit software vulnerabilities in client applications to execute code. Vulnerabilities can exist in software due to insecure coding practices that can lead to unanticipated behavior. Adversaries may take advantage of certain vulnerabilities through targeted exploitation for the pur..."
+  },
+  "T1604": {
+    "name": "Proxy Through Victim",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may use a compromised device as a proxy server to the Internet. By utilizing a proxy, adversaries hide the true IP address of their C2 server and associated infrastructure from the destination of the network traffic. This masquerades an adversary’s traffic as legitimate traffic originati..."
+  },
+  "T1541": {
+    "name": "Foreground Persistence",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      },
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may abuse Android's `startForeground()` API method to maintain continuous sensor access. Beginning in Android 9, idle applications running in the background no longer have access to device sensors, such as the camera, microphone, and gyroscope.(Citation: Android-SensorsOverview) Applicat..."
+  },
+  "T1458": {
+    "name": "Replication Through Removable Media",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      },
+      {
+        "id": "TA0008",
+        "name": "Lateral Movement"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may move onto devices by exploiting or copying malware to devices connected via USB. In the case of Lateral Movement, adversaries may utilize the physical connection of a device to a compromised or malicious charging station or PC to bypass application store requirements and install mali..."
+  },
+  "T1429": {
+    "name": "Audio Capture",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may capture audio to collect information by leveraging standard operating system APIs of a mobile device. Examples of audio information adversaries may target include user conversations, surroundings, phone calls, or other sensitive information. \n\n \n\nAndroid and iOS, by default, require ..."
+  },
+  "T1625": {
+    "name": "Hijack Execution Flow",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may execute their own malicious payloads by hijacking the way operating systems run applications. Hijacking execution flow can be for the purposes of persistence since this hijacked execution may reoccur over time. \n\nThere are many ways an adversary may hijack the flow of execution. A pr...",
+    "sub_techniques": {
+      "T1625.001": {
+        "name": "System Runtime API Hijacking",
+        "tactics": [
+          {
+            "id": "TA0003",
+            "name": "Persistence"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may execute their own malicious payloads by hijacking the way an operating system runs applications. Hijacking execution flow can be for the purposes of persistence since this hijacked execution may reoccur at later points in time. \n\n\nOn Android, adversaries may overwrite the standard OS..."
+      }
+    }
+  },
+  "T1437": {
+    "name": "Application Layer Protocol",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may communicate using application layer protocols to avoid detection/network filtering by blending in with existing traffic. Commands to the mobile device, and often the results of those commands, will be embedded within the protocol traffic between the mobile device and server. \n\nAdvers...",
+    "sub_techniques": {
+      "T1437.001": {
+        "name": "Web Protocols",
+        "tactics": [
+          {
+            "id": "TA0011",
+            "name": "Command and Control"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may communicate using application layer protocols associated with web protocols traffic to avoid detection/network filtering by blending in with existing traffic. Commands to remote mobile devices, and often the results of those commands, will be embedded within the protocol traffic betw..."
+      }
+    }
+  },
+  "T1407": {
+    "name": "Download New Code at Runtime",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may download and execute dynamic code not included in the original application package after installation. This technique is primarily used to evade static analysis checks and pre-publication scans in official app stores. In some cases, more advanced dynamic or behavioral analysis techni..."
+  },
+  "T1664": {
+    "name": "Exploitation for Initial Access",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may exploit software vulnerabilities to gain initial access to a mobile device. \n\nThis can be accomplished in a variety of ways. Vulnerabilities may be present in the applications, the services, the underlying operating system, or the kernel itself. Several well-known mobile device explo..."
+  },
+  "T1409": {
+    "name": "Stored Application Data",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may try to access and collect application data resident on the device. Adversaries often target popular applications, such as Facebook, WeChat, and Gmail.(Citation: SWB Exodus March 2019) \n\n \n\nDue to mobile OS sandboxing, this technique is only possible in three scenarios: \n\n \n\n* An appl..."
+  },
+  "T1513": {
+    "name": "Screen Capture",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may use screen capture to collect additional information about a target device, such as applications running in the foreground, user data, credentials, or other sensitive information. Applications running in the background can capture screenshots or videos of another application running ..."
+  },
+  "T1632": {
+    "name": "Subvert Trust Controls",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may undermine security controls that will either warn users of untrusted activity or prevent execution of untrusted applications. Operating systems and security products may contain mechanisms to identify programs or websites as possessing some level of trust. Examples of such features i...",
+    "sub_techniques": {
+      "T1632.001": {
+        "name": "Code Signing Policy Modification",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may modify code signing policies to enable execution of applications signed with unofficial or unknown keys. Code signing provides a level of authenticity on an app from a developer, guaranteeing that the program has not been tampered with and comes from an official source. Security cont..."
+      }
+    }
+  },
+  "T1670": {
+    "name": "Virtualization Solution",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may carry out malicious operations using virtualization solutions to escape from Android sandboxes and to avoid detection. Android uses sandboxes to separate resources and code execution between applications and the operating system.(Citation: Android Application Sandbox) There are a few..."
+  },
+  "T1509": {
+    "name": "Non-Standard Port",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may generate network traffic using a protocol and port pairing that are typically not associated. For example, HTTPS over port 8088 or port 587 as opposed to the traditional port 443. Adversaries may make changes to the standard port used by a protocol to bypass filtering or muddle analy..."
+  },
+  "T1430": {
+    "name": "Location Tracking",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      },
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may track a device’s physical location through use of standard operating system APIs via malicious or exploited applications on the compromised device. \n\n \n\nOn Android, applications holding the `ACCESS_COAURSE_LOCATION` or `ACCESS_FINE_LOCATION` permissions provide access to the device’s...",
+    "sub_techniques": {
+      "T1430.002": {
+        "name": "Impersonate SS7 Nodes",
+        "tactics": [
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          },
+          {
+            "id": "TA0007",
+            "name": "Discovery"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may exploit the lack of authentication in signaling system network nodes to track the location of mobile devices by impersonating a node.(Citation: Engel-SS7)(Citation: Engel-SS7-2008)(Citation: 3GPP-Security)(Citation: Positive-SS7)(Citation: CSRIC5-WG10-FinalReport) \n\n \n\nBy providing t..."
+      },
+      "T1430.001": {
+        "name": "Remote Device Management Services",
+        "tactics": [
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          },
+          {
+            "id": "TA0007",
+            "name": "Discovery"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "An adversary may use access to cloud services (e.g. Google's Android Device Manager or Apple iCloud's Find my iPhone) or to an enterprise mobility management (EMM)/mobile device management (MDM) server console to track the location of mobile devices managed by the service.(Citation: Krebs-Location) "
+      }
+    }
+  },
+  "T1662": {
+    "name": "Data Destruction",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may destroy data and files on specific devices or in large numbers to interrupt availability to systems, services, and network resources. Data destruction is likely to render stored data irrecoverable by forensic techniques through overwriting files or data on local and remote drives.  \n..."
+  },
+  "T1676": {
+    "name": "Linked Devices",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      },
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may abuse the “linked devices” feature on messaging applications, such as Signal and WhatsApp, to register the user’s account to an adversary-controlled device. By abusing the “linked devices” feature, adversaries may achieve and maintain persistence through the user’s account, may colle..."
+  },
+  "T1451": {
+    "name": "SIM Card Swap",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may gain access to mobile devices through transfers or swaps from victims’ phone numbers to adversary-controlled SIM cards and mobile devices.(Citation: ATT SIM Swap Scams)(Citation: Verizon SIM Swapping) \n\nThe typical process is as follows:  \n\n1. Adversaries will first gather informatio..."
+  },
+  "T1417": {
+    "name": "Input Capture",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      },
+      {
+        "id": "TA0006",
+        "name": "Credential Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may use methods of capturing user input to obtain credentials or collect information. During normal device usage, users often provide credentials to various locations, such as login pages/portals or system dialog boxes. Input capture mechanisms may be transparent to the user (e.g. [Keylo...",
+    "sub_techniques": {
+      "T1417.002": {
+        "name": "GUI Input Capture",
+        "tactics": [
+          {
+            "id": "TA0006",
+            "name": "Credential Access"
+          },
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may mimic common operating system GUI components to prompt users for sensitive information with a seemingly legitimate prompt. The operating system and installed applications often have legitimate needs to prompt the user for sensitive information such as account credentials, bank accoun..."
+      },
+      "T1417.001": {
+        "name": "Keylogging",
+        "tactics": [
+          {
+            "id": "TA0009",
+            "name": "Collection"
+          },
+          {
+            "id": "TA0006",
+            "name": "Credential Access"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may log user keystrokes to intercept credentials or other information from the user as the user types them.\n\nSome methods of keylogging include:\n\n* Masquerading as a legitimate third-party keyboard to record user keystrokes.(Citation: Zeltser-Keyboard) On both Android and iOS, users must..."
+      }
+    }
+  },
+  "T1643": {
+    "name": "Generate Traffic from Victim",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may generate outbound traffic from devices. This is typically performed to manipulate external outcomes, such as to achieve carrier billing fraud or to manipulate app store rankings or ratings. Outbound traffic is typically generated as SMS messages or general web traffic, but may take o..."
+  },
+  "T1582": {
+    "name": "SMS Control",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may delete, alter, or send SMS messages without user authorization. This could be used to hide C2 SMS messages, spread malware, or various external effects.\n\nThis can be accomplished by requesting the `RECEIVE_SMS` or `SEND_SMS` permissions depending on what the malware is attempting to ..."
+  },
+  "T1631": {
+    "name": "Process Injection",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      },
+      {
+        "id": "TA0004",
+        "name": "Privilege Escalation"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may inject code into processes in order to evade process-based defenses or even elevate privileges. Process injection is a method of executing arbitrary code in the address space of a separate live process. Running code in the context of another process may allow access to the process's ...",
+    "sub_techniques": {
+      "T1631.001": {
+        "name": "Ptrace System Calls",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          },
+          {
+            "id": "TA0004",
+            "name": "Privilege Escalation"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may inject malicious code into processes via ptrace (process trace) system calls in order to evade process-based defenses as well as possibly elevate privileges. Ptrace system call injection is a method of executing arbitrary code in the address space of a separate live process.  \n\nPtrac..."
+      }
+    }
+  },
+  "T1414": {
+    "name": "Clipboard Data",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      },
+      {
+        "id": "TA0006",
+        "name": "Credential Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may abuse clipboard manager APIs to obtain sensitive information copied to the device clipboard. For example, passwords being copied and pasted from a password manager application could be captured by a malicious application installed on the device.(Citation: Fahl-Clipboard) \n\n \n\nOn Andr..."
+  },
+  "T1641": {
+    "name": "Data Manipulation",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may insert, delete, or alter data in order to manipulate external outcomes or hide activity. By manipulating data, adversaries may attempt to affect a business process, organizational understanding, or decision making.\n\nThe type of modification and the impact it will have depends on the ...",
+    "sub_techniques": {
+      "T1641.001": {
+        "name": "Transmitted Data Manipulation",
+        "tactics": [
+          {
+            "id": "TA0040",
+            "name": "Impact"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may alter data en route to storage or other systems in order to manipulate external outcomes or hide activity. By manipulating transmitted data, adversaries may attempt to affect a business process, organizational understanding, or decision making.\n\nManipulation may be possible over a ne..."
+      }
+    }
+  },
+  "T1481": {
+    "name": "Web Service",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may use an existing, legitimate external Web service as a means for relaying data to/from a compromised system. Popular websites and social media, acting as a mechanism for C2, may give a significant amount of cover. This is due to the likelihood that hosts within a network are already c...",
+    "sub_techniques": {
+      "T1481.002": {
+        "name": "Bidirectional Communication",
+        "tactics": [
+          {
+            "id": "TA0011",
+            "name": "Command and Control"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may use an existing, legitimate external Web service channel as a means for sending commands to and receiving output from a compromised system. Compromised systems may leverage popular websites and social media to host command and control (C2) instructions. Those infected systems can the..."
+      },
+      "T1481.001": {
+        "name": "Dead Drop Resolver",
+        "tactics": [
+          {
+            "id": "TA0011",
+            "name": "Command and Control"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may use an existing, legitimate external Web service to host information that points to additional command and control (C2) infrastructure. Adversaries may post content, known as a dead drop resolver, on Web services with embedded (and often obfuscated/encoded) domains or IP addresses. O..."
+      },
+      "T1481.003": {
+        "name": "One-Way Communication",
+        "tactics": [
+          {
+            "id": "TA0011",
+            "name": "Command and Control"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may use an existing, legitimate external Web service channel as a means for sending commands to a compromised system without receiving return output. Compromised systems may leverage popular websites and social media to host command and control (C2) instructions. Those infected systems m..."
+      }
+    }
+  },
+  "T1634": {
+    "name": "Credentials from Password Store",
+    "tactics": [
+      {
+        "id": "TA0006",
+        "name": "Credential Access"
+      }
+    ],
+    "platforms": [
+      "iOS"
+    ],
+    "description": "Adversaries may search common password storage locations to obtain user credentials. Passwords can be stored in several places on a device, depending on the operating system or application holding the credentials. There are also specific applications that store passwords to make it easier for users ...",
+    "sub_techniques": {
+      "T1634.001": {
+        "name": "Keychain",
+        "tactics": [
+          {
+            "id": "TA0006",
+            "name": "Credential Access"
+          }
+        ],
+        "platforms": [
+          "iOS"
+        ],
+        "description": "Adversaries may collect keychain data from an iOS device to acquire credentials. Keychains are the built-in way for iOS to keep track of users' passwords and credentials for many services and features such as Wi-Fi passwords, websites, secure notes, certificates, private keys, and VPN credentials. \n..."
+      }
+    }
+  },
+  "T1617": {
+    "name": "Hooking",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may utilize hooking to hide the presence of artifacts associated with their behaviors to evade detection. Hooking can be used to modify return values or data structures of system APIs and function calls. This process typically involves using 3rd party root frameworks, such as Xposed or M..."
+  },
+  "T1420": {
+    "name": "File and Directory Discovery",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may enumerate files and directories or search in specific device locations for desired information within a filesystem. Adversaries may use the information from [File and Directory Discovery](https://attack.mitre.org/techniques/T1420) during automated discovery to shape follow-on behavio..."
+  },
+  "T1406": {
+    "name": "Obfuscated Files or Information",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may attempt to make a payload or file difficult to discover or analyze by encrypting, encoding, or otherwise obfuscating its contents on the device or in transit. This is common behavior that can be used across different platforms and the network to evade defenses. \n \nPayloads may be com...",
+    "sub_techniques": {
+      "T1406.002": {
+        "name": "Software Packing",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "iOS",
+          "Android"
+        ],
+        "description": "Adversaries may perform software packing to conceal their code. Software packing is a method of compressing or encrypting an executable. Packing an executable changes the file signature in an attempt to avoid signature-based detection. Most decompression techniques decompress the executable code in ..."
+      },
+      "T1406.001": {
+        "name": "Steganography",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may use steganography techniques in order to prevent the detection of hidden information. Steganographic techniques can be used to hide data in digital media such as images, audio tracks, video clips, or text files."
+      }
+    }
+  },
+  "T1516": {
+    "name": "Input Injection",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      },
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "A malicious application can inject input to the user interface to mimic user interaction through the abuse of Android's accessibility APIs.\n\n[Input Injection](https://attack.mitre.org/techniques/T1516) can be achieved using any of the following methods:\n\n* Mimicking user clicks on the screen, for ex..."
+  },
+  "T1464": {
+    "name": "Network Denial of Service",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may perform Network Denial of Service (DoS) attacks to degrade or block the availability of targeted resources to users. Network DoS can be performed by exhausting the network bandwidth that services rely on, or by jamming the signal going to or coming from devices. \n\nA Network DoS will ..."
+  },
+  "T1577": {
+    "name": "Compromise Application Executable",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may modify applications installed on a device to establish persistent access to a victim. These malicious modifications can be used to make legitimate applications carry out adversary tasks when these applications are in use.\n\nThere are multiple ways an adversary can inject malicious cod..."
+  },
+  "T1624": {
+    "name": "Event Triggered Execution",
+    "tactics": [
+      {
+        "id": "TA0003",
+        "name": "Persistence"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may establish persistence using system mechanisms that trigger execution based on specific events. Mobile operating systems have means to subscribe to events such as receiving an SMS message, device boot completion, or other device activities. \n\nAdversaries may abuse these mechanisms as ...",
+    "sub_techniques": {
+      "T1624.001": {
+        "name": "Broadcast Receivers",
+        "tactics": [
+          {
+            "id": "TA0003",
+            "name": "Persistence"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may establish persistence using system mechanisms that trigger execution based on specific events. Mobile operating systems have means to subscribe to events such as receiving an SMS message, device boot completion, or other device activities. \n\nAn intent is a message passed between Andr..."
+      }
+    }
+  },
+  "T1422": {
+    "name": "System Network Configuration Discovery",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may look for details about the network configuration and settings, such as IP and/or MAC addresses, of devices they access or through information discovery of remote systems. \n\nAdversaries may use the information from [System Network Configuration Discovery](https://attack.mitre.org/tech...",
+    "sub_techniques": {
+      "T1422.001": {
+        "name": "Internet Connection Discovery",
+        "tactics": [
+          {
+            "id": "TA0007",
+            "name": "Discovery"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may check for Internet connectivity on compromised systems. This may be performed during automated discovery and can be accomplished in numerous ways such as using `adb shell netstat` for Android.(Citation: adb_commands)\n\nAdversaries may use the results and responses from these requests ..."
+      },
+      "T1422.002": {
+        "name": "Wi-Fi Discovery",
+        "tactics": [
+          {
+            "id": "TA0007",
+            "name": "Discovery"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may search for information about Wi-Fi networks, such as network names and passwords, on compromised systems. Adversaries may use Wi-Fi information as part of [Discovery](https://attack.mitre.org/tactics/TA0032) or [Credential Access](https://attack.mitre.org/tactics/TA0031) activity to ..."
+      }
+    }
+  },
+  "T1512": {
+    "name": "Video Capture",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "An adversary can leverage a device’s cameras to gather information by capturing video recordings. Images may also be captured, potentially in specified intervals, in lieu of video files.  \n\n \n\nMalware or scripts may interact with the device cameras through an available API provided by the operating ..."
+  },
+  "T1471": {
+    "name": "Data Encrypted for Impact",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "An adversary may encrypt files stored on a mobile device to prevent the user from accessing them. This may be done in order to extract monetary compensation from a victim in exchange for decryption or a decryption key (ransomware) or to render data permanently inaccessible in cases where the key is ..."
+  },
+  "T1421": {
+    "name": "System Network Connections Discovery",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may attempt to get a listing of network connections to or from the compromised device they are currently accessing or from remote systems by querying for information over the network. \n\n \n\nThis is typically accomplished by utilizing device APIs to collect information about nearby network..."
+  },
+  "T1660": {
+    "name": "Phishing",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may send malicious content to users in order to gain access to their mobile devices. All forms of phishing are electronically delivered social engineering. Adversaries can conduct both non-targeted phishing, such as in mass malware spam campaigns, as well as more targeted phishing tailor..."
+  },
+  "T1461": {
+    "name": "Lockscreen Bypass",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "An adversary with physical access to a mobile device may seek to bypass the device’s lockscreen. Several methods exist to accomplish this, including:\n\n* Biometric spoofing: If biometric authentication is used, an adversary could attempt to spoof a mobile device’s biometric authentication mechanism. ..."
+  },
+  "T1533": {
+    "name": "Data from Local System",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may search local system sources, such as file systems or local databases, to find files of interest and sensitive data prior to exfiltration.  \n\n \n\nAccess to local system data, which includes information stored by the operating system, often requires escalated privileges. Examples of loc..."
+  },
+  "T1640": {
+    "name": "Account Access Removal",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may interrupt availability of system and network resources by inhibiting access to accounts utilized by legitimate users. Accounts may be deleted, locked, or manipulated (ex: credentials changed) to remove access to accounts. "
+  },
+  "T1426": {
+    "name": "System Information Discovery",
+    "tactics": [
+      {
+        "id": "TA0007",
+        "name": "Discovery"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may attempt to get detailed information about a device’s operating system and hardware, including versions, patches, and architecture. Adversaries may use the information from [System Information Discovery](https://attack.mitre.org/techniques/T1426) during automated discovery to shape fo..."
+  },
+  "T1532": {
+    "name": "Archive Collected Data",
+    "tactics": [
+      {
+        "id": "TA0009",
+        "name": "Collection"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may compress and/or encrypt data that is collected prior to exfiltration. Compressing data can help to obfuscate its contents and minimize use of network resources. Encryption can be used to hide information that is being exfiltrated from detection or make exfiltration less conspicuous u..."
+  },
+  "T1642": {
+    "name": "Endpoint Denial of Service",
+    "tactics": [
+      {
+        "id": "TA0040",
+        "name": "Impact"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may perform Endpoint Denial of Service (DoS) attacks to degrade or block the availability of services to users.\n\nOn Android versions prior to 7, apps can abuse Device Administrator access to reset the device lock passcode, preventing the user from unlocking the device. After Android 7, o..."
+  },
+  "T1644": {
+    "name": "Out of Band Data",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may communicate with compromised devices using out of band data streams. This could be done for a variety of reasons, including evading network traffic monitoring, as a backup method of command and control, or for data exfiltration if the device is not connected to any Internet-providing..."
+  },
+  "T1521": {
+    "name": "Encrypted Channel",
+    "tactics": [
+      {
+        "id": "TA0011",
+        "name": "Command and Control"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may explicitly employ a known encryption algorithm to conceal command and control traffic rather than relying on any inherent protections provided by a communication protocol. Despite the use of a secure algorithm, these implementations may be vulnerable to reverse engineering if necessa...",
+    "sub_techniques": {
+      "T1521.002": {
+        "name": "Asymmetric Cryptography",
+        "tactics": [
+          {
+            "id": "TA0011",
+            "name": "Command and Control"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may employ a known asymmetric encryption algorithm to conceal command and control traffic, rather than relying on any inherent protections provided by a communication protocol. Asymmetric cryptography, also known as public key cryptography, uses a keypair per party: one public that can b..."
+      },
+      "T1521.001": {
+        "name": "Symmetric Cryptography",
+        "tactics": [
+          {
+            "id": "TA0011",
+            "name": "Command and Control"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may employ a known symmetric encryption algorithm to conceal command and control traffic, rather than relying on any inherent protections provided by a communication protocol. Symmetric encryption algorithms use the same key for plaintext encryption and ciphertext decryption. Common symm..."
+      },
+      "T1521.003": {
+        "name": "SSL Pinning",
+        "tactics": [
+          {
+            "id": "TA0011",
+            "name": "Command and Control"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may use [SSL Pinning](https://attack.mitre.org/techniques/T1521/003)  to protect the C2 traffic from being intercepted and analyzed.\n\n[SSL Pinning](https://attack.mitre.org/techniques/T1521/003)  is a technique commonly utilized by legitimate websites to ensure that encrypted communicati..."
+      }
+    }
+  },
+  "T1655": {
+    "name": "Masquerading",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may attempt to manipulate features of their artifacts to make them appear legitimate or benign to users and/or security tools. Masquerading occurs when the name, location, or appearance of an object, legitimate or malicious, is manipulated or abused for the sake of evading defenses and o...",
+    "sub_techniques": {
+      "T1655.001": {
+        "name": "Match Legitimate Name or Location",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android",
+          "iOS"
+        ],
+        "description": "Adversaries may match or approximate the name or location of legitimate files or resources when naming/placing them. This is done for the sake of evading defenses and observation. This may be done by giving artifacts the name and icon of a legitimate, trusted application (i.e., Settings), or using a..."
+      }
+    }
+  },
+  "T1628": {
+    "name": "Hide Artifacts",
+    "tactics": [
+      {
+        "id": "TA0005",
+        "name": "Defense Evasion"
+      }
+    ],
+    "platforms": [
+      "Android"
+    ],
+    "description": "Adversaries may attempt to hide artifacts associated with their behaviors to evade detection. Mobile operating systems have features and developer APIs to hide various artifacts, such as an application’s launcher icon. These APIs have legitimate usages, such as hiding an icon to avoid application dr...",
+    "sub_techniques": {
+      "T1628.002": {
+        "name": "User Evasion",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may attempt to avoid detection by hiding malicious behavior from the user. By doing this, an adversary’s modifications would most likely remain installed on the device for longer, allowing the adversary to continue to operate on that device. \n\nWhile there are many ways this can be accomp..."
+      },
+      "T1628.003": {
+        "name": "Conceal Multimedia Files",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "Adversaries may attempt to hide multimedia files from the user. By doing so, adversaries may conceal captured files, such as pictures, videos and/or screenshots, then later exfiltrate those files.  \n\nSpecific to Android devices, if the `.nomedia` file is present in a folder, multimedia files in that..."
+      },
+      "T1628.001": {
+        "name": "Suppress Application Icon",
+        "tactics": [
+          {
+            "id": "TA0005",
+            "name": "Defense Evasion"
+          }
+        ],
+        "platforms": [
+          "Android"
+        ],
+        "description": "A malicious application could suppress its icon from being displayed to the user in the application launcher. This hides the fact that it is installed, and can make it more difficult for the user to uninstall the application. Hiding the application's icon programmatically does not require any specia..."
+      }
+    }
+  },
+  "T1456": {
+    "name": "Drive-By Compromise",
+    "tactics": [
+      {
+        "id": "TA0001",
+        "name": "Initial Access"
+      }
+    ],
+    "platforms": [
+      "Android",
+      "iOS"
+    ],
+    "description": "Adversaries may gain access to a system through a user visiting a website over the normal course of browsing. With this technique, the user's web browser is typically targeted for exploitation, but adversaries may also use compromised websites for non-exploitation behavior such as acquiring an [Appl..."
+  }
+}

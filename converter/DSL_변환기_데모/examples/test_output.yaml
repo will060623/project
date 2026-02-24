@@ -1,0 +1,70 @@
+metadata:
+  author: LLM Generated
+  created_at: '2026-02-09T15:01:19.166279Z'
+  severity: high
+  scenario_type: linear
+  name: APT 그룹의 타겟 공격
+  description: Attack scenario generated from natural language
+attack_chain:
+- step: 1
+  name: Initial Access
+  tactic: TA0001
+  technique:
+    id: T1566.001
+    name: 'Phishing: Spearphishing Attachment'
+  description: '시나리오: APT 그룹의 타겟 공격 먼저 초기 침투를 위해 피싱 메일을 발송합니다() 공격자는 악성 매크로가 포함된 Excel 문서를 첨부하여 재무팀 직원에게
+    전송합니다 사용자가 문서를 열고 매크로를 활성화하면 악성 코드가 실행됩니다('
+  parameters:
+    filename: 2024_Q4_Budget.xlsx
+- step: 2
+  name: Execution
+  tactic: TA0002
+  technique:
+    id: T1204.002
+    name: 'User Execution: Malicious File'
+  description: 공격자는 악성 매크로가 포함된 Excel 문서를 첨부하여 재무팀 직원에게 전송합니다 사용자가 문서를 열고 매크로를 활성화하면 악성 코드가 실행됩니다() PowerShell
+    스크립트가 실행되며 명령어는 "powershell.exe -ExecutionPolicy Bypass -File C:\Temp\stage1.ps1"입니다
+  parameters:
+    filename: 2024_Q4_Budget.xlsx
+    command: '입니다.
+
+
+      사용자가 문서를 열고 매크로를 활성화하면 악성 코드가 실행됩니다(T1204.002 - User Execution: Malicious File). PowerShell 스크립트가
+      실행되며 명령어는 '
+    execution_method: powershell
+- step: 3
+  name: Command and Control
+  tactic: TA0011
+  technique:
+    id: T1071.001
+    name: 'Application Layer Protocol: Web Protocols'
+  description: 다음으로 C2 서버와 통신을 설정합니다() 악성코드는 "https://evil-c2.com/api/beacon"으로 HTTPS를 통해 연결하며, User-Agent는
+    정상 브라우저를 위장합니다 권한 상승을 위해 Windows 토큰 탈취 기법을 사용합니다(
+  parameters:
+    c2_url: https://evil-c2.com/api/beacon"으로
+    command: powershell.exe -ExecutionPolicy Bypass -File C:\Temp\stage1.ps1
+    execution_method: powershell
+    protocol: HTTPS
+- step: 4
+  name: Defense Evasion
+  tactic: TA0005
+  technique:
+    id: T1134.001
+    name: 'Access Token Manipulation: Token Impersonation/Theft'
+  description: '다음으로 C2 서버와 통신을 설정합니다(T1071.001 - Application Layer Protocol: Web Protocols) 악성코드는 "https://evil-c2.com/api/beacon"으로
+    HTTPS를 통해 연결하며, User-Agent는 정상 브라우저를 위장합니다 권한 상승을 위해 Windows 토큰 탈취 기법을 사용합니다()'
+  parameters:
+    c2_url: https://evil-c2.com/api/beacon"으로
+    protocol: HTTPS
+- step: 5
+  name: Exfiltration
+  tactic: TA0010
+  technique:
+    id: T1041
+    name: Exfiltration Over C2 Channel
+  description: '권한 상승을 위해 Windows 토큰 탈취 기법을 사용합니다(T1134.001 - Access Token Manipulation: Token Impersonation/Theft)
+    마지막으로 민감한 데이터를 수집하여 외부로 유출합니다() "C:\Users\*\Documents\*.docx" 경로의 모든 문서 파일을 압축하여 C2 서버로 전송합니다'
+  parameters:
+    filename: C:\Users\*\Documents\*.docx
+    target_files: C:\Users\*\Documents\*.docx
+    compression: zip

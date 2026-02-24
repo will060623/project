@@ -1,0 +1,42 @@
+{
+  "scenario_name": "APT 그룹의 타겟 공격",
+  "description": "재무팀을 대상으로 한 표적 공격 시뮬레이션",
+  "steps": [
+    {
+      "description": "피싱 메일을 발송합니다. 공격자는 악성 매크로가 포함된 Excel 문서를 첨부하여 재무팀 직원에게 전송합니다.",
+      "technique": "T1566.001 - Phishing: Spearphishing Attachment",
+      "parameters": {
+        "filename": "2024_Q4_Budget.xlsx",
+        "target": "finance team"
+      }
+    },
+    {
+      "description": "사용자가 문서를 열고 매크로를 활성화하면 악성 코드가 실행됩니다.",
+      "technique": "T1204.002 - User Execution: Malicious File",
+      "parameters": {
+        "command": "powershell.exe -ExecutionPolicy Bypass -File C:\\Temp\\stage1.ps1"
+      }
+    },
+    {
+      "description": "C2 서버와 통신을 설정합니다. HTTPS를 통해 연결하며 정상 트래픽으로 위장합니다.",
+      "technique": "T1071.001 - Application Layer Protocol: Web Protocols",
+      "parameters": {
+        "c2_url": "https://evil-c2.com/api/beacon",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+      }
+    },
+    {
+      "description": "Windows 토큰 탈취 기법을 사용하여 권한을 상승시킵니다.",
+      "technique": "T1134.001 - Access Token Manipulation: Token Impersonation/Theft",
+      "parameters": {}
+    },
+    {
+      "description": "민감한 데이터를 수집하여 C2 채널을 통해 외부로 유출합니다.",
+      "technique": "T1041 - Exfiltration Over C2 Channel",
+      "parameters": {
+        "target_files": "C:\\Users\\*\\Documents\\*.docx",
+        "compression": "zip"
+      }
+    }
+  ]
+}

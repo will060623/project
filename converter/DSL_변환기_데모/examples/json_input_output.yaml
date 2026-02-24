@@ -1,0 +1,55 @@
+metadata:
+  name: APT 그룹의 타겟 공격
+  description: 재무팀을 대상으로 한 표적 공격 시뮬레이션
+  author: LLM Generated
+  created_at: '2026-02-06T15:13:40.951024Z'
+  severity: medium
+  scenario_type: linear
+attack_chain:
+- step: 1
+  name: Initial Access
+  tactic: TA0001
+  technique:
+    id: T1566.001
+    name: 'Phishing: Spearphishing Attachment'
+  description: 피싱 메일을 발송합니다. 공격자는 악성 매크로가 포함된 Excel 문서를 첨부하여 재무팀 직원에게 전송합니다.
+  parameters:
+    filename: 2024_Q4_Budget.xlsx
+    target: finance team
+- step: 2
+  name: Execution
+  tactic: TA0002
+  technique:
+    id: T1204.002
+    name: 'User Execution: Malicious File'
+  description: 사용자가 문서를 열고 매크로를 활성화하면 악성 코드가 실행됩니다.
+  parameters:
+    command: powershell.exe -ExecutionPolicy Bypass -File C:\Temp\stage1.ps1
+- step: 3
+  name: Command and Control
+  tactic: TA0011
+  technique:
+    id: T1071.001
+    name: 'Application Layer Protocol: Web Protocols'
+  description: C2 서버와 통신을 설정합니다. HTTPS를 통해 연결하며 정상 트래픽으로 위장합니다.
+  parameters:
+    c2_url: https://evil-c2.com/api/beacon
+    user_agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)
+- step: 4
+  name: Privilege Escalation
+  tactic: TA0004
+  technique:
+    id: T1134.001
+    name: 'Access Token Manipulation: Token Impersonation/Theft'
+  description: Windows 토큰 탈취 기법을 사용하여 권한을 상승시킵니다.
+  parameters: {}
+- step: 5
+  name: Exfiltration
+  tactic: TA0010
+  technique:
+    id: T1041
+    name: Exfiltration Over C2 Channel
+  description: 민감한 데이터를 수집하여 C2 채널을 통해 외부로 유출합니다.
+  parameters:
+    target_files: C:\Users\*\Documents\*.docx
+    compression: zip

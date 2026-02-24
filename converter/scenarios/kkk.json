@@ -1,0 +1,48 @@
+{
+  "scenario_name": "Linux Privilege Escalation",
+  "description": "Privilege escalation on a Linux server to gain root access",
+  "steps": [
+    {
+      "description": "The adversary begins by exploiting a vulnerability in a Linux service to gain initial access to the system. This could be a vulnerability in a web application or a network service. The adversary uses this vulnerability to execute a command on the system with low privileges.",
+      "technique": "T1190 - Exploit Public-Facing Application",
+      "parameters": {
+        "vulnerability": "Remote Code Execution",
+        "target_url": "http://linux-server.com/vulnerable-app",
+        "payload": "bash -c 'echo \"payload\" > /tmp/payload'"
+      }
+    },
+    {
+      "description": "The adversary uses the initial access to execute a command that creates a new user account with elevated privileges. This new account is used to escalate privileges and gain root access to the system. The adversary uses the sudoers file to configure the new account for privilege escalation.",
+      "technique": "T1548.003 - Sudo and Sudo Caching",
+      "parameters": {
+        "new_user": "newuser",
+        "sudoers_config": "ALL=(ALL:ALL) ALL",
+        "target_user": "root"
+      }
+    },
+    {
+      "description": "The adversary uses the new account to execute a command that modifies the system's PATH environment variable. This modification allows the adversary to intercept and modify system calls, effectively elevating their privileges. The adversary uses this technique to execute a malicious payload with elevated privileges.",
+      "technique": "T1574.007 - Path Interception by PATH Environment Variable",
+      "parameters": {
+        "path_variable": "PATH=/usr/local/bin:/usr/bin:/bin",
+        "malicious_payload": "/usr/local/bin/malicious-payload"
+      }
+    },
+    {
+      "description": "The adversary uses the elevated privileges to execute a command that creates a new system process. This new process is used to establish persistence on the system and ensure that the adversary's malicious payload is executed at each system boot. The adversary uses a system initialization script to configure the new process.",
+      "technique": "T1037 - Boot or Logon Initialization Scripts",
+      "parameters": {
+        "init_script": "/etc/rc.local",
+        "new_process": "/usr/local/bin/malicious-payload"
+      }
+    },
+    {
+      "description": "The adversary uses the system initialization script to configure the system to execute the malicious payload at each boot. The adversary also configures the system to cache the credentials for the new account, allowing for repeated privilege escalation without the need for additional exploitation. The adversary achieves this by modifying the sudoers file to include the new account and configuring the system to cache the credentials.",
+      "technique": "T1548.003 - Sudo and Sudo Caching",
+      "parameters": {
+        "sudoers_config": "Defaults:newuser !authenticate",
+        "target_user": "root"
+      } 
+    }
+  ]
+}
