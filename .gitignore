@@ -8,6 +8,7 @@ __pycache__/
 dist/
 build/
 .coverage
+.pytest_cache/
 
 # IDE
 .vscode/
@@ -18,8 +19,12 @@ build/
 # Claude
 .claude/
 
+# Environment
+.env
+
 # Data files - keep parsed DB, ignore raw STIX
 core-service/data/attack/enterprise-attack.json
 
 # Documents (original planning doc)
 *.docx
+*.zip
