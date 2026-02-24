@@ -1,0 +1,89 @@
+# ============================================================================
+# attack-simulator 통합 Docker Compose
+# ============================================================================
+# 전체 서비스를 한번에 올리기 위한 루트 레벨 Compose 파일.
+#
+# 사용법:
+#   docker compose up -d                  # 전체 서비스 시작
+#   docker compose up -d execution-svc    # Execution Service만 시작
+#   docker compose up -d core-svc         # Core Service만 시작
+#   docker compose down                   # 전체 중지
+#
+# 참고: 공격 환경(attacker/victim)은 Execution Service가 런타임에 관리합니다.
+#       이 파일은 "서비스 간 통신"을 위한 것입니다.
+#
+# ⚠️  공격 환경 docker-compose는 별도: execution-service/docker/docker-compose.yml
+# ============================================================================
+
+version: "3.8"
+
+services:
+  # ── Execution Service (FastAPI, :5001) ── 최동진 담당
+  execution-svc:
+    build:
+      context: ./execution-service
+      dockerfile: Dockerfile
+    image: attack-sim/execution-svc:latest
+    container_name: execution-svc
+    ports:
+      - "${EXEC_SERVICE_PORT:-5001}:5001"
+    volumes:
+      # Docker 소켓 마운트 (공격 환경 컨테이너 관리용)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # 실행 로그 영속화
+      - ./execution-service/data/logs:/app/data/logs
+      # 공격 환경 Docker Compose 파일 접근
+      - ./execution-service/docker:/app/docker:ro
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    networks:
+      - service-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ── Core Service (Flask, :5000) ── 김가경, 김민석 담당
+  core-svc:
+    build:
+      context: ./core-service
+      dockerfile: Dockerfile
+    image: attack-sim/core-svc:latest
+    container_name: core-svc
+    ports:
+      - "${CORE_SERVICE_PORT:-5000}:5000"
+    environment:
+      - EXEC_SERVICE_URL=http://execution-svc:5001
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      execution-svc:
+        condition: service_healthy
+    networks:
+      - service-net
+
+  # ── Dashboard (Flask, :8080) ── 공동 담당
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    image: attack-sim/dashboard:latest
+    container_name: dashboard
+    ports:
+      - "${DASHBOARD_PORT:-8080}:8080"
+    environment:
+      - CORE_SERVICE_URL=http://core-svc:5000
+      - EXEC_SERVICE_URL=http://execution-svc:5001
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      - core-svc
+      - execution-svc
+    networks:
+      - service-net
+
+# ── 서비스 간 통신 네트워크 ──
+networks:
+  service-net:
+    driver: bridge
+    # 이 네트워크는 internal이 아님 — 서비스 간 + 외부 접근 허용
+    # 공격 환경 격리(internal: true)는 execution-service/docker/docker-compose.yml에서 관리

@@ -1,0 +1,67 @@
+# ============================================================================
+# attack-simulator 프로젝트 통합 설정
+# ============================================================================
+# 팀 전원(김가경, 최동진, 김민석)이 이 설정을 따릅니다.
+# 수정 시 develop 브랜치에서 PR로 논의 후 반영하세요.
+# ============================================================================
+
+[project]
+name = "attack-simulator"
+version = "0.1.0"
+description = "LLM 기반 공격 재연 시뮬레이터 — 세종대 NGNS Lab"
+requires-python = ">=3.10,<3.13"
+authors = [
+    { name = "김가경" },
+    { name = "최동진" },
+    { name = "김민석" },
+]
+
+# ── Ruff (린터 + 포매터) ──────────────────────────────────────────────────
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["core-service/src", "execution-service/src", "dashboard", "shared"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort (import 정렬)
+    "N",    # pep8-naming
+    "UP",   # pyupgrade (Python 3.10+ 문법 권장)
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+]
+ignore = [
+    "E501",   # line-length는 formatter가 처리
+    "B008",   # FastAPI Depends() 패턴 허용
+    "SIM108", # 삼항 연산자 강제하지 않음
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["shared"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
+
+# ── Pytest ─────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+testpaths = [
+    "core-service/tests",
+    "execution-service/tests",
+]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+addopts = "-v --tb=short"
+asyncio_mode = "auto"
+
+# ── Mypy (선택, 점진적 도입) ───────────────────────────────────────────────
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
