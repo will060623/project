@@ -41,11 +41,12 @@ def load_ttps_from_database(limit: int = 20) -> list[TTP]:
         ttp_data = json.load(f)
 
     ttps = []
-    for ttp_id, data in list(ttp_data.items())[:limit]:
+    ttp_entries = ttp_data.get('by_id', ttp_data)
+    for ttp_id, data in list(ttp_entries.items())[:limit]:
         ttp = TTP(
             technique_id=ttp_id,
             name=data['name'],
-            tactics=data['tactics'],
+            tactics=[t['shortname'] if isinstance(t, dict) else t for t in data['tactics']],
             platforms=data['platforms'],
             description=data['description'],
             data_sources=data.get('data_sources'),
@@ -114,43 +115,46 @@ API 키: GROQ_API_KEY 환경변수 또는 직접 입력
     logger.info(f"✓ Scenario generated: '{scenario.scenario_name}'")
 
     # 4. 결과 출력
-    print("\n[4/4] Generated Scenario:")
+    print("\n[4/4] Generated Playbook:")
     print("="*70)
-    print(f"Name: {scenario.scenario_name}")
-    print(f"Description: {scenario.description}")
-    print(f"\nSteps ({len(scenario.steps)}):")
+    print(f"Scenario: {scenario.scenario_name}")
+    print(f"\nTests ({len(scenario.steps)}):")
 
     for i, step in enumerate(scenario.steps, 1):
-        print(f"\n  {i}. {step.technique}")
-        print(f"     {step.description}")
-        if step.parameters:
-            print(f"     Parameters: {step.parameters}")
+        print(f"\n  {i}. [{step.technique}] (target: {step.parameters.get('target', 'victim')})")
+        print(f"     Command: {step.parameters.get('command', step.description)}")
+        if step.parameters.get('expected_output'):
+            print(f"     Expected: {step.parameters['expected_output']}")
 
     print("\n" + "="*70)
 
-    # 5. JSON 저장
+    # 5. YAML 저장 (Playbook 형식)
     output_dir = project_root / "core-service/data/scenarios"
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # 파일명 생성 (공백을 언더스코어로)
-    filename = objective.replace(" ", "_")[:30] + ".json"
+    filename = objective.replace(" ", "_")[:30] + ".yaml"
     output_path = output_dir / filename
 
-    scenario_dict = {
-        'scenario_name': scenario.scenario_name,
-        'description': scenario.description,
-        'steps': [
+    playbook_dict = {
+        'scenario': scenario.scenario_name,
+        'tests': [
             {
-                'description': step.description,
                 'technique': step.technique,
-                'parameters': step.parameters
+                'command': step.parameters.get('command', step.description),
+                'target': step.parameters.get('target', 'victim'),
+                **(
+                    {'expected_output': step.parameters['expected_output']}
+                    if step.parameters.get('expected_output')
+                    else {}
+                ),
             }
             for step in scenario.steps
         ]
     }
 
+    import yaml as _yaml
     with open(output_path, 'w', encoding='utf-8') as f:
-        json.dump(scenario_dict, f, indent=2, ensure_ascii=False)
+        _yaml.dump(playbook_dict, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
 
     logger.info(f"✓ Scenario saved to: {output_path}")
 
