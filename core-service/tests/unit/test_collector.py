@@ -16,7 +16,7 @@ def test_parse_technique():
         'type': 'attack-pattern',
         'name': 'PowerShell',
         'description': 'Adversaries may abuse PowerShell...',
-        'x_mitre_platforms': ['Windows'],
+        'x_mitre_platforms': ['Windows', 'Linux'],
         'kill_chain_phases': [{'phase_name': 'execution'}],
         'external_references': [
             {'source_name': 'mitre-attack', 'external_id': 'T1059.001'}
@@ -203,7 +203,7 @@ def test_parse_techniques_with_valid_data():
                 'type': 'attack-pattern',
                 'name': 'Test Technique',
                 'description': 'Test description',
-                'x_mitre_platforms': ['Windows'],
+                'x_mitre_platforms': ['Windows', 'Linux'],
                 'kill_chain_phases': [{'phase_name': 'execution'}],
                 'external_references': [
                     {'source_name': 'mitre-attack', 'external_id': 'T9999'}

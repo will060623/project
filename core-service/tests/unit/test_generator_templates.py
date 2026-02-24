@@ -16,7 +16,7 @@ class TestTemplateLoading:
 
     def test_load_templates_success(self):
         """기본 템플릿이 정상적으로 로드되는지 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         # 템플릿 경로 확인
         template_dir = Path(__file__).parent.parent.parent / "src" / "generator" / "templates"
@@ -43,7 +43,7 @@ class TestTemplateLoading:
 
     def test_load_templates_missing_system_prompt(self):
         """system_prompt.txt가 없을 때 에러 발생"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # few_shot_examples.yaml만 생성 (system_prompt.txt 없음)
@@ -58,7 +58,7 @@ class TestTemplateLoading:
 
     def test_load_templates_missing_examples(self):
         """few_shot_examples.yaml이 없을 때 에러 발생"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # system_prompt.txt만 생성 (few_shot_examples.yaml 없음)
@@ -73,7 +73,7 @@ class TestTemplateLoading:
 
     def test_load_templates_invalid_yaml(self):
         """잘못된 YAML 형식일 때 에러 발생"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # system_prompt.txt 생성
@@ -91,7 +91,7 @@ class TestTemplateLoading:
 
     def test_load_templates_custom_directory(self):
         """커스텀 템플릿 디렉토리를 사용할 수 있는지 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # 커스텀 템플릿 생성
@@ -111,27 +111,20 @@ class TestTemplateLoading:
             assert 'custom_example' in templates['few_shot_examples']
 
     def test_templates_loaded_on_init_with_model(self):
-        """모델 경로가 주어지면 템플릿도 로드 시도 (에러 예상)"""
-        # use_mock=False이고 model_path가 있으면 _load_local_llm이 호출되고 실패함
-        # 하지만 templates는 llm 로드 후에 로드되므로, llm 로드 실패로 인해 templates는 로드되지 않음
+        """존재하지 않는 모델명으로 초기화 시 에러 발생"""
+        with pytest.raises(GenerationError):
+            ScenarioGenerator(model_name="nonexistent-fake-model-xyz")
 
-        # LLM 로더가 구현되었으므로 GenerationError가 발생함 (모델을 찾을 수 없음)
-        with pytest.raises(GenerationError) as exc_info:
-            ScenarioGenerator(model_path="fake/path", use_mock=False)
+    def test_templates_not_loaded_without_model(self):
+        """model_name 없이 초기화하면 templates가 None"""
+        generator = ScenarioGenerator()
 
-        assert "not found" in str(exc_info.value).lower()
-
-    def test_templates_not_loaded_with_mock(self):
-        """Mock 모드에서는 템플릿이 로드되지 않음"""
-        generator = ScenarioGenerator(use_mock=True)
-
-        # use_mock=True이면 templates는 None
         assert generator.templates is None
         assert generator.llm is None
 
     def test_template_file_encoding(self):
         """템플릿 파일이 UTF-8로 읽혀지는지 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # 한글이 포함된 템플릿 생성

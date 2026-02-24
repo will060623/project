@@ -11,7 +11,7 @@ import sys
 project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
-from shared.models import TTP, Scenario, AttackStep
+from shared.models import TTP
 from shared.exceptions import GenerationError
 from src.generator.scenario_generator import ScenarioGenerator
 
@@ -19,93 +19,10 @@ from src.generator.scenario_generator import ScenarioGenerator
 class TestScenarioGenerator:
     """ScenarioGenerator 클래스 테스트"""
 
-    def test_generate_simple_scenario(self):
-        """간단한 시나리오 생성 테스트"""
-        # Arrange
-        generator = ScenarioGenerator(use_mock=True)
-        objective = "ransomware attack"
-        ttps = [
-            TTP(
-                technique_id="T1566.001",
-                name="Spearphishing Attachment",
-                tactics=["initial-access"],
-                platforms=["Windows"],
-                description="Adversaries may send spearphishing emails with malicious attachments"
-            ),
-            TTP(
-                technique_id="T1059.001",
-                name="PowerShell",
-                tactics=["execution"],
-                platforms=["Windows"],
-                description="Adversaries may abuse PowerShell commands"
-            ),
-            TTP(
-                technique_id="T1486",
-                name="Data Encrypted for Impact",
-                tactics=["impact"],
-                platforms=["Windows"],
-                description="Adversaries may encrypt data on target systems"
-            )
-        ]
-
-        # Act
-        scenario = generator.generate_scenario(
-            objective=objective,
-            ttps=ttps,
-            num_steps=3
-        )
-
-        # Assert
-        assert isinstance(scenario, Scenario)
-        assert scenario.objective == objective
-        assert len(scenario.steps) == 3
-        assert all(isinstance(step, AttackStep) for step in scenario.steps)
-
-    def test_validate_scenario_with_valid_kill_chain(self):
-        """올바른 kill chain 순서의 시나리오 검증"""
-        # Arrange
-        generator = ScenarioGenerator(use_mock=True)
-        scenario = Scenario(
-            name="Valid Attack",
-            description="Attack following kill chain",
-            objective="data exfiltration",
-            steps=[
-                AttackStep(stage="initial-access", ttp_id="T1566", description="Phishing"),
-                AttackStep(stage="execution", ttp_id="T1059", description="Command execution"),
-                AttackStep(stage="persistence", ttp_id="T1053", description="Scheduled task"),
-                AttackStep(stage="exfiltration", ttp_id="T1041", description="Exfiltrate data"),
-            ]
-        )
-
-        # Act
-        result = generator.validate_scenario(scenario)
-
-        # Assert
-        assert result is True
-
-    def test_validate_scenario_rejects_empty_steps(self):
-        """빈 단계가 있는 시나리오 거부"""
-        # Arrange
-        generator = ScenarioGenerator(use_mock=True)
-        scenario = Scenario(
-            name="Empty Attack",
-            description="No steps",
-            objective="test",
-            steps=[]
-        )
-
-        # Act
-        result = generator.validate_scenario(scenario)
-
-        # Assert
-        assert result is False
-
     def test_generate_scenario_with_no_ttps_raises_error(self):
         """TTP 목록이 비어있을 때 에러 발생"""
-        # Arrange
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
-        # Act & Assert
         with pytest.raises(GenerationError) as exc_info:
             generator.generate_scenario(
                 objective="test attack",
@@ -117,8 +34,7 @@ class TestScenarioGenerator:
 
     def test_generate_scenario_with_invalid_num_steps(self):
         """잘못된 단계 수로 시나리오 생성 시 에러"""
-        # Arrange
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
         ttps = [
             TTP(
                 technique_id="T1059",
@@ -129,7 +45,6 @@ class TestScenarioGenerator:
             )
         ]
 
-        # Act & Assert
         with pytest.raises(GenerationError) as exc_info:
             generator.generate_scenario(
                 objective="test",

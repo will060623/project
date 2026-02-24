@@ -58,30 +58,38 @@ def load_ttps_from_database(limit: int = 20) -> list[TTP]:
 
 def main():
     """ScenarioGenerator 실행"""
+    import os
 
     print("""
 ╔══════════════════════════════════════════════════════════════╗
-║           LLM 기반 Scenario Generator (Ollama)              ║
+║           LLM 기반 Scenario Generator (Groq)                ║
 ╚══════════════════════════════════════════════════════════════╝
 
-사용 가능한 Ollama 모델:
-  - qwen2.5:0.5b (397MB, 메모리 부족 환경용)
-  - llama3.2 (2GB, 더 나은 품질)
-  - mistral (7B, 고품질)
+사용 가능한 Groq 모델:
+  - llama-3.3-70b-versatile  (고품질, 권장)
+  - llama-3.1-8b-instant     (빠른 응답)
+  - mixtral-8x7b-32768       (긴 컨텍스트)
+  - gemma2-9b-it             (경량)
+
+API 키: GROQ_API_KEY 환경변수 또는 직접 입력
 """)
 
+    # API 키 확인
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        api_key = input("Groq API 키: ").strip()
+
     # 모델 선택
-    model_name = input("모델 이름 [기본값: qwen2.5:0.5b]: ").strip() or "qwen2.5:0.5b"
-    use_mock = False
+    model_name = input("모델 이름 [기본값: llama-3.3-70b-versatile]: ").strip() or "llama-3.3-70b-versatile"
 
     # 1. Generator 초기화
     print("\n[1/4] Initializing Generator...")
-    generator = ScenarioGenerator(model_name=model_name, use_mock=False)
-    logger.info(f"✓ Generator initialized with Ollama model: {model_name}")
+    generator = ScenarioGenerator(model_name=model_name, api_key=api_key)
+    logger.info(f"✓ Generator initialized with Groq model: {model_name}")
 
     # 2. TTP 로드
     print("\n[2/4] Loading TTPs from database...")
-    ttps = load_ttps_from_database(limit=20)
+    ttps = load_ttps_from_database(limit=50)
     logger.info(f"✓ Loaded {len(ttps)} TTPs")
 
     # 3. 시나리오 생성
@@ -99,7 +107,8 @@ def main():
     scenario = generator.generate_scenario(
         objective=objective,
         ttps=ttps,
-        num_steps=num_steps
+        num_steps=num_steps,
+        platform="Linux"
     )
 
     logger.info(f"✓ Scenario generated: '{scenario.scenario_name}'")

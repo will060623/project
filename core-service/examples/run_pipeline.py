@@ -61,7 +61,7 @@ def run_collector(cache_dir: Path) -> list[TTP]:
 
 
 def run_generator(ttps: list[TTP], objective: str, num_steps: int,
-                  model_name: str, use_mock: bool = False) -> dict:
+                  model_name: str) -> dict:
     """Step 2: 시나리오 생성"""
 
     print("\n" + "="*70)
@@ -69,7 +69,7 @@ def run_generator(ttps: list[TTP], objective: str, num_steps: int,
     print("="*70)
 
     # Generator 초기화
-    generator = ScenarioGenerator(model_name=model_name, use_mock=False)
+    generator = ScenarioGenerator(model_name=model_name)
     logger.info(f"✓ Generator initialized with Ollama model: {model_name}")
 
     # 시나리오 생성
@@ -168,7 +168,6 @@ def main():
         objective=objective,
         num_steps=num_steps,
         model_name=model_name,
-        use_mock=False
     )
 
     # ===== 결과 출력 및 저장 =====

@@ -1,0 +1,47 @@
+{
+  "name": "Secure Data Distribution and Exchange",
+  "description": "Targeted attack to distribute sensitive data over the network",
+  "objective": "Exfiltrate confidential corporate data without authorization",
+  "steps": [
+    {
+      "stage": "initial-access",
+      "ttp": "T1085.002",
+      "description": "Use a public-facing login page vulnerability"
+    },
+    {
+      "stage": "execution",
+      "ttp": "T1069.003",
+      "description": "Exploit open port and gain SSH access"
+    },
+    {
+      "stage": "persistence",
+      "ttp": "T1057.004",
+      "description": "Store data in a persistent file on the server"
+    },
+    {
+      "stage": "privilege-escalation",
+      "ttp": "T1068.002",
+      "description": "Process execution to escalate privileges"
+    },
+    {
+      "stage": "defense-evasion",
+      "ttp": "T1135",
+      "description": "Perform system reboots and logs deletion"
+    },
+    {
+      "stage": "discovery",
+      "ttp": "T1070.004",
+      "description": "Scan network for open ports and services"
+    },
+    {
+      "stage": "collection",
+      "ttp": "T1560.001",
+      "description": "Archive collected data into a compressed file"
+    },
+    {
+      "stage": "exfiltration",
+      "ttp": "T1037",
+      "description": "Exfiltrate the collected data over the network"
+    }
+  ]
+}

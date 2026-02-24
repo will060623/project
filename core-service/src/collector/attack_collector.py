@@ -13,7 +13,7 @@ class AttackCollector:
     """MITRE ATT&CK 데이터 수집 및 파싱"""
 
     # Constants
-    STIX_URL = "https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json"
+    STIX_URL = "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json"
     CACHE_FILENAME = 'enterprise-attack.json'
     SOURCE_NAME_MITRE = 'mitre-attack'
     TYPE_ATTACK_PATTERN = 'attack-pattern'
@@ -101,10 +101,21 @@ class AttackCollector:
         return ttps
 
     def _parse_single_technique(self, obj: dict) -> Optional[TTP]:
-        """단일 technique 파싱"""
+        """단일 technique 파싱 (Linux 플랫폼만, deprecated/revoked 제외)"""
         technique_id = self._extract_id(obj)
         if not technique_id:
             logger.debug(f"Skipping technique without ID: {obj.get('name', 'unknown')}")
+            return None
+
+        # deprecated 또는 revoked 기술 제외
+        if obj.get('x_mitre_deprecated') or obj.get('revoked'):
+            logger.debug(f"Skipping deprecated/revoked technique: {technique_id}")
+            return None
+
+        # Linux 플랫폼 필터링
+        platforms = obj.get('x_mitre_platforms', [])
+        if 'Linux' not in platforms:
+            logger.debug(f"Skipping technique {technique_id} - not for Linux platform (platforms: {platforms})")
             return None
 
         try:
@@ -112,7 +123,7 @@ class AttackCollector:
                 technique_id=technique_id,
                 name=obj.get('name', ''),
                 tactics=self._extract_tactics(obj),
-                platforms=obj.get('x_mitre_platforms', []),
+                platforms=platforms,
                 description=obj.get('description', ''),
                 data_sources=obj.get('x_mitre_data_sources'),
                 detection=obj.get('x_mitre_detection')

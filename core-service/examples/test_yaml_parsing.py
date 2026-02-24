@@ -18,7 +18,7 @@ def test_json_parsing():
     """JSON 형식 파싱 테스트"""
     print("\n[Test 1] JSON format parsing...")
 
-    generator = ScenarioGenerator(use_mock=True)
+    generator = ScenarioGenerator()
 
     json_response = """
 {
@@ -60,7 +60,7 @@ def test_yaml_parsing():
     """YAML 형식 파싱 테스트"""
     print("\n[Test 2] YAML format parsing...")
 
-    generator = ScenarioGenerator(use_mock=True)
+    generator = ScenarioGenerator()
 
     yaml_response = """
 scenario_name: YAML 테스트 시나리오
@@ -95,7 +95,7 @@ def test_markdown_wrapped_json():
     """마크다운 블록으로 감싸진 JSON 파싱"""
     print("\n[Test 3] Markdown-wrapped JSON parsing...")
 
-    generator = ScenarioGenerator(use_mock=True)
+    generator = ScenarioGenerator()
 
     response = """
 Here is the scenario:
@@ -132,7 +132,7 @@ def test_markdown_wrapped_yaml():
     """마크다운 블록으로 감싸진 YAML 파싱"""
     print("\n[Test 4] Markdown-wrapped YAML parsing...")
 
-    generator = ScenarioGenerator(use_mock=True)
+    generator = ScenarioGenerator()
 
     response = """
 Sure, here's the attack scenario:

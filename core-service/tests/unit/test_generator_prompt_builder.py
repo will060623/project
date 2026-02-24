@@ -40,57 +40,57 @@ class TestPromptBuilder:
 
     def test_build_prompt_basic(self):
         """기본 프롬프트 생성 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
         generator.templates = self.mock_templates
 
-        prompt = generator._build_prompt(
+        system_p, user_p = generator._build_prompt(
             objective="ransomware attack",
             ttps=self.sample_ttps[:5],
             num_steps=3
         )
 
-        # 프롬프트에 필요한 요소가 포함되어 있는지 확인
-        assert self.system_prompt in prompt
-        assert self.few_shot_examples in prompt
-        assert "ransomware attack" in prompt
-        assert "Number of steps: 3" in prompt
-        assert "T1000" in prompt  # 첫 번째 TTP
+        # system prompt는 system_p에, task 내용은 user_p에
+        assert system_p == self.system_prompt
+        assert self.few_shot_examples in user_p
+        assert "ransomware attack" in user_p
+        assert "Number of steps: 3" in user_p
+        assert "T1000" in user_p  # 첫 번째 TTP
 
     def test_build_prompt_limits_ttps_to_20(self):
         """TTP 개수가 20개로 제한되는지 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
         generator.templates = self.mock_templates
 
-        prompt = generator._build_prompt(
+        _, user_p = generator._build_prompt(
             objective="test",
             ttps=self.sample_ttps,  # 25개
             num_steps=5
         )
 
         # 처음 20개만 포함되어야 함
-        assert "T1000" in prompt  # 첫 번째
-        assert "T1019" in prompt  # 20번째
-        assert "T1020" not in prompt  # 21번째는 없어야 함
-        assert "T1024" not in prompt  # 25번째는 없어야 함
+        assert "T1000" in user_p  # 첫 번째
+        assert "T1019" in user_p  # 20번째
+        assert "T1020" not in user_p  # 21번째는 없어야 함
+        assert "T1024" not in user_p  # 25번째는 없어야 함
 
     def test_build_prompt_with_empty_ttps(self):
         """TTP가 비어있을 때도 프롬프트 생성 가능"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
         generator.templates = self.mock_templates
 
-        prompt = generator._build_prompt(
+        _, user_p = generator._build_prompt(
             objective="test",
             ttps=[],
             num_steps=3
         )
 
         # 프롬프트는 생성되어야 하지만 TTP 리스트는 비어있음
-        assert "Objective: test" in prompt
-        assert "Available TTPs:" in prompt
+        assert "Objective: test" in user_p
+        assert "Available TTPs:" in user_p
 
     def test_build_prompt_without_templates_raises_error(self):
         """템플릿이 로드되지 않았을 때 에러 발생"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
         generator.templates = None
 
         with pytest.raises(GenerationError) as exc_info:
@@ -104,7 +104,7 @@ class TestPromptBuilder:
 
     def test_build_prompt_includes_ttp_details(self):
         """TTP 세부 정보가 프롬프트에 포함되는지 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
         generator.templates = self.mock_templates
 
         ttps = [
@@ -118,20 +118,20 @@ class TestPromptBuilder:
             )
         ]
 
-        prompt = generator._build_prompt(
+        _, user_p = generator._build_prompt(
             objective="execute commands",
             ttps=ttps,
             num_steps=1
         )
 
         # TTP 정보가 올바른 형식으로 포함되어야 함
-        assert "T1059.001" in prompt
-        assert "PowerShell" in prompt
-        assert "execution" in prompt
+        assert "T1059.001" in user_p
+        assert "PowerShell" in user_p
+        assert "execution" in user_p
 
     def test_build_prompt_with_multiple_tactics(self):
         """여러 tactics를 가진 TTP가 올바르게 포맷되는지 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
         generator.templates = self.mock_templates
 
         ttps = [
@@ -145,34 +145,77 @@ class TestPromptBuilder:
             )
         ]
 
-        prompt = generator._build_prompt(
+        _, user_p = generator._build_prompt(
             objective="persistence",
             ttps=ttps,
             num_steps=1
         )
 
         # 모든 tactics가 포함되어야 함
-        assert "T1053" in prompt
-        assert "Scheduled Task" in prompt
-        assert "execution" in prompt
-        assert "persistence" in prompt
-        assert "privilege-escalation" in prompt
+        assert "T1053" in user_p
+        assert "Scheduled Task" in user_p
+        assert "execution" in user_p
+        assert "persistence" in user_p
+        assert "privilege-escalation" in user_p
 
     def test_build_prompt_format_structure(self):
         """프롬프트 구조가 올바른지 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
         generator.templates = self.mock_templates
 
-        prompt = generator._build_prompt(
+        _, user_p = generator._build_prompt(
             objective="test objective",
             ttps=self.sample_ttps[:3],
             num_steps=2
         )
 
         # 프롬프트 구조 확인
-        assert "## New Task" in prompt
-        assert "Objective:" in prompt
-        assert "Number of steps:" in prompt
-        assert "Available TTPs:" in prompt
-        assert "Generate a YAML scenario" in prompt
-        assert "Output only valid YAML" in prompt
+        assert "## New Task" in user_p
+        assert "Objective:" in user_p
+        assert "Number of steps:" in user_p
+        assert "Available TTPs:" in user_p
+        assert "Generate a scenario" in user_p
+        assert "Output only valid YAML" in user_p
+
+    def test_build_prompt_platform_filters_ttps(self):
+        """platform 지정 시 해당 플랫폼 TTP만 포함"""
+        generator = ScenarioGenerator()
+        generator.templates = self.mock_templates
+
+        ttps = [
+            TTP(technique_id="T1059.004", name="Unix Shell", description="d",
+                tactics=["execution"], platforms=["Linux", "macOS"]),
+            TTP(technique_id="T1059.001", name="PowerShell", description="d",
+                tactics=["execution"], platforms=["Windows"]),
+            TTP(technique_id="T1156", name="Shell Modification", description="d",
+                tactics=["persistence"], platforms=["Linux", "macOS"]),
+        ]
+
+        _, user_p = generator._build_prompt(
+            objective="linux attack",
+            ttps=ttps,
+            num_steps=3,
+            platform="Linux"
+        )
+
+        # TTP 목록 부분만 추출 (format 예시 문자열과 혼동 방지)
+        start = user_p.find("Available TTPs:")
+        end = user_p.find("\n\n", start)
+        ttp_list_section = user_p[start:end]
+        assert "T1059.004" in ttp_list_section   # Linux TTP → 포함
+        assert "T1156" in ttp_list_section       # Linux TTP → 포함
+        assert "T1059.001" not in ttp_list_section  # Windows 전용 → 제외
+        assert "Target Platform: Linux" in user_p
+
+    def test_build_prompt_platform_included_in_prompt(self):
+        """platform이 없으면 Target Platform 줄이 없어야 함"""
+        generator = ScenarioGenerator()
+        generator.templates = self.mock_templates
+
+        _, user_p = generator._build_prompt(
+            objective="test",
+            ttps=self.sample_ttps[:3],
+            num_steps=2
+        )
+
+        assert "Target Platform:" not in user_p

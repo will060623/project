@@ -72,7 +72,7 @@ def test_ollama_generation():
 
     try:
         # 2. Generator 초기화
-        generator = ScenarioGenerator(model_name=model_name, use_mock=False)
+        generator = ScenarioGenerator(model_name=model_name)
         logger.info("✓ Generator initialized successfully")
 
         # 3. 샘플 TTP 로드

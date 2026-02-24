@@ -1,0 +1,58 @@
+{
+  "scenario_name": "Linux Server Defense Evasion",
+  "description": "Adversary evades detection on a Linux server by modifying system logs and utilizing fileless techniques.",
+  "steps": [
+    {
+      "description": "Use `HISTCONTROL` to disable history logging in the user's shell, preventing detection of commands executed.",
+      "technique": "T1148 - HISTCONTROL",
+      "parameters": {
+        "command": "HISTCONTROL=ignorespace bash"
+      }
+    },
+    {
+      "description": "Employ `sed` to modify system logs, removing suspicious entries related to the adversary's activity.",
+      "technique": "T1066 - Indicator Removal from Tools",
+      "parameters": {
+        "log_file": "/var/log/syslog",
+        "regex": ".*malicious.*",
+        "replacement": ""
+      }
+    },
+    {
+      "description": "Utilize `tee` to redirect output of commands to `/dev/null`, hiding the adversary's actions from system logs.",
+      "technique": "T1027.009 - Embedded Payloads",
+      "parameters": {
+        "command": "echo \"This is a malicious command\" tee /dev/null"
+      }
+    },
+    {
+      "description": "Employ `chmod` to change file permissions, granting the adversary read/write access to sensitive files.",
+      "technique": "T1222.002 - Linux and Mac File and Directory Permissions Modification",
+      "parameters": {
+        "target_file": "/etc/passwd",
+        "new_permissions": "777"
+      }
+    },
+    {
+      "description": "Exploit `find` command to identify vulnerable files and directories on the system.",
+      "technique": "T1083 - File and Directory Discovery",
+      "parameters": {
+        "search_criteria": "-type f -perm -4000"
+      }
+    },
+    {
+      "description": "Utilize `rm` to delete temporary files and logs, minimizing the adversary's footprint.",
+      "technique": "T1070.004 - Indicator Removal: File Deletion",
+      "parameters": {
+        "delete_files": "/tmp/*, /var/log/*.log"
+      }
+    },
+    {
+      "description": "Use `touch` to create new empty files mimicking legitimate system processes, further obscuring malicious activity.",
+      "technique": "T1027.011 - Fileless Storage",
+      "parameters": {
+        "new_file": "/var/run/myscript.tmp"
+      }
+    }
+  ]
+}

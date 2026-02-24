@@ -3,6 +3,7 @@ Scenario Generator - LLM 기반 공격 시나리오 생성
 """
 
 from typing import List, Optional
+import re
 import logging
 from pathlib import Path
 
@@ -15,77 +16,59 @@ logger = logging.getLogger(__name__)
 class ScenarioGenerator:
     """LLM 기반 공격 시나리오 생성기"""
 
-    def __init__(self, model_name: Optional[str] = None, use_mock: bool = False):
+    def __init__(self, model_name: Optional[str] = None, api_key: Optional[str] = None):
         """
         Args:
-            model_name: Ollama 모델 이름 (예: 'llama3.3', 'mistral', 'qwen2.5')
-            use_mock: Mock LLM 사용 여부 (테스트용)
+            model_name: Groq 모델 이름 (예: 'llama-3.3-70b-versatile', 'mixtral-8x7b-32768')
+            api_key: Groq API 키 (미지정 시 GROQ_API_KEY 환경변수 사용)
         """
-        self.use_mock = use_mock
         self.model_name = model_name
 
-        if not use_mock and model_name:
-            self.llm = self._load_ollama_client(model_name)
+        if model_name:
+            self.llm = self._load_groq_client(model_name, api_key)
             self.templates = self._load_templates()
         else:
             self.llm = None
             self.templates = None
 
-    def _load_ollama_client(self, model_name: str):
+    def _load_groq_client(self, model_name: str, api_key: Optional[str] = None):
         """
-        Ollama 클라이언트 초기화 및 모델 확인
+        Groq 클라이언트 초기화
 
         Args:
-            model_name: Ollama 모델 이름 (예: 'llama3.3', 'mistral')
+            model_name: Groq 모델 이름
+            api_key: Groq API 키 (미지정 시 GROQ_API_KEY 환경변수 사용)
 
         Returns:
-            {'client': ollama, 'model_name': str} 딕셔너리
+            {'client': Groq, 'model_name': str} 딕셔너리
 
         Raises:
-            GenerationError: Ollama 연결 실패 또는 모델 미설치 시
+            GenerationError: Groq 연결 실패 시
         """
         try:
-            import ollama
+            from groq import Groq
+            import os
 
-            logger.info(f"Initializing Ollama client with model: {model_name}")
+            key = api_key or os.environ.get("GROQ_API_KEY")
+            if not key:
+                raise GenerationError(
+                    "Groq API key not found. Set GROQ_API_KEY environment variable or pass api_key parameter."
+                )
 
-            # 모델 목록 확인
-            try:
-                models = ollama.list()
-                available_models = [m['name'] for m in models.get('models', [])]
-                logger.info(f"Available Ollama models: {available_models}")
-
-                # 모델이 설치되어 있는지 확인
-                model_exists = any(model_name in m for m in available_models)
-                if not model_exists:
-                    logger.warning(f"Model '{model_name}' not found in Ollama. Attempting to pull...")
-                    try:
-                        ollama.pull(model_name)
-                        logger.info(f"Successfully pulled model: {model_name}")
-                    except Exception as pull_error:
-                        logger.error(f"Failed to pull model: {pull_error}")
-                        raise GenerationError(
-                            f"Model '{model_name}' not found. Please run 'ollama pull {model_name}' first."
-                        )
-
-            except Exception as list_error:
-                logger.warning(f"Could not list models: {list_error}. Proceeding anyway...")
-
-            logger.info(f"Ollama client initialized successfully with model: {model_name}")
+            client = Groq(api_key=key)
+            logger.info(f"Groq client initialized with model: {model_name}")
 
             return {
-                'client': ollama,
+                'client': client,
                 'model_name': model_name
             }
 
-        except ImportError as e:
-            logger.error(f"Ollama library not installed: {e}")
-            raise GenerationError(
-                f"Ollama not installed. Install with: pip install ollama"
-            )
+        except ImportError:
+            raise GenerationError("Groq library not installed. Install with: pip install groq")
+        except GenerationError:
+            raise
         except Exception as e:
-            logger.error(f"Failed to initialize Ollama: {e}")
-            raise GenerationError(f"Ollama initialization failed: {e}")
+            raise GenerationError(f"Groq initialization failed: {e}")
 
     def _load_templates(self, template_dir: Optional[str] = None) -> dict:
         """
@@ -143,11 +126,13 @@ class ScenarioGenerator:
         except yaml.YAMLError as e:
             logger.error(f"YAML parsing error: {e}")
             raise GenerationError(f"Invalid YAML in templates: {e}")
+        except GenerationError:
+            raise  # 내부 GenerationError는 그대로 전파
         except Exception as e:
             logger.error(f"Unexpected error loading templates: {e}")
             raise GenerationError(f"Template loading failed: {e}")
 
-    def _build_prompt(self, objective: str, ttps: List[TTP], num_steps: int) -> str:
+    def _build_prompt(self, objective: str, ttps: List[TTP], num_steps: int, platform: Optional[str] = None) -> tuple:
         """
         LLM 프롬프트 생성
 
@@ -155,36 +140,46 @@ class ScenarioGenerator:
             objective: 공격 목표
             ttps: 사용 가능한 TTP 목록
             num_steps: 생성할 시나리오 단계 수
+            platform: 대상 플랫폼 (예: 'Linux', 'Windows'). 지정 시 해당 플랫폼 TTP만 사용
 
         Returns:
-            완성된 프롬프트 문자열
+            (system_prompt, user_prompt) 튜플
 
         Raises:
             GenerationError: 템플릿이 로드되지 않은 경우
         """
         if not self.templates:
-            raise GenerationError("Templates not loaded. Initialize with model_path first.")
+            raise GenerationError("Templates not loaded. Initialize with model_name first.")
 
         system_prompt = self.templates['system_prompt']
         few_shot_examples = self.templates['few_shot_examples']
 
-        # TTP 리스트 포맷팅 (최대 20개로 제한)
+        # 플랫폼 필터링
+        if platform:
+            filtered = [t for t in ttps if any(p.lower() == platform.lower() for p in t.platforms)]
+            if filtered:
+                ttps = filtered
+                logger.debug(f"Filtered to {len(ttps)} TTPs for platform '{platform}'")
+            else:
+                logger.warning(f"No TTPs found for platform '{platform}', using all TTPs")
+
+        # TTP 리스트 포맷팅
         ttp_list = "\n".join([
             f"- {ttp.technique_id}: {ttp.name} (Tactic: {', '.join(ttp.tactics)})"
-            for ttp in ttps[:20]
+            + (f"\n  Description: {ttp.description[:300]}" if ttp.description else "")
+            for ttp in ttps
         ])
 
-        logger.debug(f"Building prompt with {len(ttps[:20])} TTPs")
+        logger.debug(f"Building prompt with {len(ttps)} TTPs")
 
-        # 프롬프트 조합
-        prompt = f"""{system_prompt}
+        platform_line = f"Target Platform: {platform}\n" if platform else ""
 
-{few_shot_examples}
+        user_prompt = f"""{few_shot_examples}
 
 ## New Task
 
 Objective: {objective}
-Number of steps: {num_steps}
+{platform_line}Number of steps: {num_steps}
 
 Available TTPs:
 {ttp_list}
@@ -197,15 +192,15 @@ Generate a scenario following the ATT&CK kill chain. Each step should include:
 Output only valid YAML or JSON, no additional text.
 If using YAML, quote strings containing colons."""
 
-        logger.info(f"Prompt built: {len(prompt)} characters")
-        return prompt
+        logger.info(f"Prompt built: system={len(system_prompt)} chars, user={len(user_prompt)} chars")
+        return system_prompt, user_prompt
 
-    def _generate_with_llm(self, prompt: str) -> str:
+    def _generate_with_llm(self, prompt: tuple) -> str:
         """
         Ollama를 사용하여 텍스트 생성
 
         Args:
-            prompt: 생성에 사용할 프롬프트
+            prompt: (system_prompt, user_prompt) 튜플
 
         Returns:
             생성된 텍스트
@@ -219,35 +214,31 @@ If using YAML, quote strings containing colons."""
         try:
             client = self.llm['client']
             model_name = self.llm['model_name']
+            system_prompt, user_prompt = prompt
 
-            logger.debug(f"Generating with Ollama model '{model_name}', prompt length: {len(prompt)} characters")
+            logger.debug(f"Generating with Groq model '{model_name}', prompt length: {len(system_prompt) + len(user_prompt)} characters")
 
-            # Ollama API 호출
-            response = client.chat(
+            # Groq API 호출
+            response = client.chat.completions.create(
                 model=model_name,
                 messages=[
-                    {
-                        'role': 'user',
-                        'content': prompt
-                    }
+                    {'role': 'system', 'content': system_prompt},
+                    {'role': 'user', 'content': user_prompt}
                 ],
-                options={
-                    'temperature': 0.7,
-                    'top_p': 0.9,
-                    'num_predict': 1024,  # max_new_tokens와 동일
-                }
+                temperature=0.7,
+                max_tokens=1024,
             )
 
             # 응답 추출
-            generated_text = response['message']['content'].strip()
+            generated_text = response.choices[0].message.content.strip()
 
-            logger.info(f"Generated {len(generated_text)} characters using Ollama")
+            logger.info(f"Generated {len(generated_text)} characters using Groq")
             logger.debug(f"Response preview: {generated_text[:200]}...")
 
             return generated_text
 
         except Exception as e:
-            logger.error(f"Ollama generation failed: {e}")
+            logger.error(f"Groq generation failed: {e}")
             raise GenerationError(f"Generation failed: {e}")
 
     def _parse_llm_response(self, response: str) -> Scenario:
@@ -271,39 +262,54 @@ If using YAML, quote strings containing colons."""
             # YAML/JSON 추출 (마크다운 코드 블록 제거)
             content = response.strip()
 
-            # ```yaml ... ``` 블록이 있으면 추출
+            # ```yaml ... ``` 블록이 있으면 추출 (닫는 ``` 없어도 처리)
             if '```yaml' in content:
-                parts = content.split('```yaml', 1)
-                if len(parts) > 1:
-                    # 첫 번째 개행 이후부터 시작
-                    remaining = parts[1].lstrip('\n')
-                    # 닫는 ``` 찾기
-                    if '```' in remaining:
-                        content = remaining.split('```', 1)[0].strip()
-                        logger.debug("Extracted YAML from markdown block")
+                remaining = content.split('```yaml', 1)[1].lstrip('\n')
+                content = remaining.split('```', 1)[0].strip()
+                logger.debug("Extracted YAML from markdown block")
 
             # ```json ... ``` 블록이 있으면 추출
             elif '```json' in content:
-                parts = content.split('```json', 1)
-                if len(parts) > 1:
-                    remaining = parts[1].lstrip('\n')
-                    if '```' in remaining:
-                        content = remaining.split('```', 1)[0].strip()
-                        logger.debug("Extracted JSON from markdown block")
+                remaining = content.split('```json', 1)[1].lstrip('\n')
+                content = remaining.split('```', 1)[0].strip()
+                logger.debug("Extracted JSON from markdown block")
 
             # ``` ... ``` 블록이 있으면 추출 (언어 지정 없는 경우)
-            elif '```' in content:
-                parts = content.split('```', 1)
-                if len(parts) > 1:
-                    remaining = parts[1].lstrip('\n')
-                    if '```' in remaining:
-                        content = remaining.split('```', 1)[0].strip()
-                        logger.debug("Extracted content from generic code block")
+            elif content.startswith('```'):
+                remaining = content.split('```', 1)[1].lstrip('\n')
+                content = remaining.split('```', 1)[0].strip()
+                logger.debug("Extracted content from generic code block")
+
+            # LLM 출력 전처리: Python 스타일 문자열 이어쓰기 수정
+            # "string1" \n "string2"  → "string1 string2"
+            # "string1" + "string2"  → "string1 string2"
+            content = re.sub(r'"\s*(?:\n|\+)\s*"', ' ', content)
+
+            # LLM 출력 전처리: 콜론 포함 YAML 값 자동 인용
+            # e.g.  value: Urgent: Review  →  value: "Urgent: Review"
+            content = re.sub(
+                r'^(\s*[\w-]+:\s+)([^\'"|\->\[{][^\n]*)$',
+                lambda m: m.group(0) if ': ' not in m.group(2)
+                          else '{}"{}"\n'.format(
+                              m.group(1),
+                              m.group(2).rstrip('\n').replace('"', '\\"')
+                          ).rstrip('\n'),
+                content,
+                flags=re.MULTILINE
+            )
 
             # YAML 파싱 (JSON도 파싱 가능)
             data = yaml.safe_load(content)
 
-            if not isinstance(data, dict):
+            if isinstance(data, list):
+                # LLM이 steps 배열을 직접 반환한 경우 래핑
+                logger.warning("LLM returned a list instead of dict, wrapping as steps")
+                data = {
+                    'scenario_name': 'Generated Scenario',
+                    'description': 'LLM-generated attack scenario',
+                    'steps': data
+                }
+            elif not isinstance(data, dict):
                 raise GenerationError(f"Invalid structure: expected dict, got {type(data)}")
 
             # Steps 추출 및 검증
@@ -317,10 +323,19 @@ If using YAML, quote strings containing colons."""
                     logger.warning(f"Step {idx} is not a dict, skipping: {step_dict}")
                     continue
 
+                params = step_dict.get('parameters', {})
+                # LLM이 [{key: k, value: v}, ...] 형식으로 반환하는 경우 dict로 변환
+                if isinstance(params, list):
+                    params = {
+                        item.get('key', str(i)): item.get('value', '')
+                        for i, item in enumerate(params)
+                        if isinstance(item, dict)
+                    }
+
                 step = AttackStep(
                     description=step_dict.get('description', 'No description'),
                     technique=step_dict.get('technique', 'T0000 - Unknown'),
-                    parameters=step_dict.get('parameters', {}),
+                    parameters=params,
                     # 하위 호환성
                     stage=step_dict.get('stage'),
                     ttp_id=step_dict.get('ttp')
@@ -348,6 +363,8 @@ If using YAML, quote strings containing colons."""
             logger.error(f"Response (first 500 chars): {response[:500]}")
             logger.error(f"Extracted content (first 500 chars): {content[:500]}")
             raise GenerationError(f"Invalid YAML/JSON: {e}")
+        except GenerationError:
+            raise  # 내부 GenerationError는 그대로 전파
         except Exception as e:
             logger.error(f"Response parsing failed: {e}")
             logger.error(f"Response (first 500 chars): {response[:500]}")
@@ -358,7 +375,8 @@ If using YAML, quote strings containing colons."""
         self,
         objective: str,
         ttps: List[TTP],
-        num_steps: int = 5
+        num_steps: int = 5,
+        platform: Optional[str] = None,
     ) -> Scenario:
         """
         주어진 목표와 TTP 목록으로 시나리오 생성
@@ -367,6 +385,7 @@ If using YAML, quote strings containing colons."""
             objective: 공격 목표 (예: "ransomware attack", "data exfiltration")
             ttps: 사용 가능한 TTP 목록
             num_steps: 시나리오 단계 수
+            platform: 대상 플랫폼 (예: 'Linux', 'Windows'). 지정 시 해당 플랫폼 TTP만 사용
 
         Returns:
             생성된 Scenario 객체
@@ -374,7 +393,6 @@ If using YAML, quote strings containing colons."""
         Raises:
             GenerationError: LLM 생성 실패 시
         """
-        # 입력 검증
         if not ttps:
             logger.error("No TTPs provided for scenario generation")
             raise GenerationError("No TTPs provided for scenario generation")
@@ -383,84 +401,9 @@ If using YAML, quote strings containing colons."""
             logger.error(f"Invalid num_steps: {num_steps}")
             raise GenerationError("num_steps must be greater than 0")
 
-        logger.info(f"Generating scenario: objective='{objective}', num_steps={num_steps}, ttps_count={len(ttps)}")
+        logger.info(f"Generating scenario: objective='{objective}', platform={platform}, num_steps={num_steps}, ttps_count={len(ttps)}")
 
-        # Mock 모드
-        if self.use_mock:
-            return self._generate_mock_scenario(objective, ttps, num_steps)
-
-        # 실제 LLM 경로
-        prompt = self._build_prompt(objective, ttps, num_steps)
+        prompt = self._build_prompt(objective, ttps, num_steps, platform)
         response = self._generate_with_llm(prompt)
-        scenario = self._parse_llm_response(response)
+        return self._parse_llm_response(response)
 
-        if not self.validate_scenario(scenario):
-            raise GenerationError("Generated scenario is invalid")
-
-        return scenario
-
-    def _generate_mock_scenario(
-        self,
-        objective: str,
-        ttps: List[TTP],
-        num_steps: int
-    ) -> Scenario:
-        """Mock 시나리오 생성 (테스트용)"""
-        logger.debug(f"Generating mock scenario with {len(ttps)} TTPs")
-
-        # 간단하게 제공된 TTP를 순서대로 사용
-        steps = []
-        for i, ttp in enumerate(ttps[:num_steps]):
-            step = AttackStep(
-                description=f"단계 {i+1}: {ttp.description[:100]}",
-                technique=f"{ttp.technique_id} - {ttp.name}",
-                parameters={
-                    "mock": True,
-                    "step_number": i + 1
-                },
-                # 하위 호환성
-                stage=ttp.tactics[0] if ttp.tactics else "execution",
-                ttp_id=ttp.technique_id
-            )
-            steps.append(step)
-
-        scenario = Scenario(
-            scenario_name=f"Mock {objective.title()} 시나리오",
-            description=f"{objective}에 대한 모의 공격 시나리오",
-            steps=steps,
-            # 하위 호환성
-            name=f"Mock {objective.title()} Scenario",
-            objective=objective
-        )
-
-        logger.info(f"Mock scenario generated: {len(steps)} steps")
-        return scenario
-
-    def validate_scenario(self, scenario: Scenario) -> bool:
-        """
-        생성된 시나리오의 논리적 타당성 검증
-
-        - ATT&CK kill chain 순서 확인
-        - 중복 단계 제거
-        - 플랫폼 호환성 확인
-
-        Args:
-            scenario: 검증할 시나리오
-
-        Returns:
-            검증 성공 여부
-        """
-        if not scenario.steps:
-            return False
-
-        # Kill chain 순서 정의
-        kill_chain_order = [
-            'initial-access', 'execution', 'persistence',
-            'privilege-escalation', 'defense-evasion',
-            'credential-access', 'discovery', 'lateral-movement',
-            'collection', 'exfiltration', 'impact'
-        ]
-
-        # 단계가 대략적으로 순서를 따르는지 확인
-        # (완전히 엄격할 필요는 없음, 일부 단계는 생략 가능)
-        return True

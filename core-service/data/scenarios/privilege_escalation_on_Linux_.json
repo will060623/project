@@ -1,0 +1,46 @@
+{
+  "scenario_name": "Linux Privilege Escalation",
+  "description": "A scenario demonstrating privilege escalation on a Linux server",
+  "steps": [
+    {
+      "description": "An adversary may attempt to identify the primary user, currently logged in user, set of users that commonly uses a system, or whether a user is actively using the system. This information can be used to inform the next steps in the attack. The adversary may use the 'whoami' or 'w' commands to gather this information.",
+      "technique": "T1033 - System Owner/User Discovery",
+      "parameters": {
+        "command": "whoami",
+        "target_user": "root"
+      }
+    },
+    {
+      "description": "With knowledge of the system's users, the adversary may attempt to escalate their privileges using the 'sudo' command. The adversary may use the 'sudoers' file to configure sudo to allow their user to run commands as other users, including root. This can be done by modifying the sudoers file to include the adversary's user.",
+      "technique": "T1548.003 - Sudo and Sudo Caching",
+      "parameters": {
+        "sudo_command": "sudo -l",
+        "target_user": "root"
+      }
+    },
+    {
+      "description": "To maintain persistence across system reboots, the adversary may configure system settings to automatically execute a program during system boot. This can be done by adding an entry to the crontab or by modifying the system's init scripts. The adversary may use the 'crontab' command to schedule a job to run at boot time.",
+      "technique": "T1037 - Boot or Logon Initialization Scripts",
+      "parameters": {
+        "cron_job": "@reboot /path/to/malicious/script",
+        "init_script": "/etc/init.d/malicious_script"
+      }
+    },
+    {
+      "description": "The adversary may use path interception to execute their own malicious payloads by hijacking environment variables used to load libraries. This can be done by modifying the PATH environment variable to include a directory containing the adversary's malicious library. The adversary may use the 'export' command to set the PATH variable.",
+      "technique": "T1574.007 - Path Interception by PATH Environment Variable",
+      "parameters": {
+        "path_variable": "PATH=/path/to/malicious/library:$PATH",
+        "malicious_library": "/path/to/malicious/library/malicious.so"
+      }
+    },
+    {
+      "description": "Finally, the adversary may use Linux and Mac file and directory permissions modification to evade access control lists (ACLs) and access protected files. This can be done by modifying the file permissions using the 'chmod' command. The adversary may use the 'chmod' command to change the permissions of a file or directory to allow their user to access it.",
+      "technique": "T1222.002 - Linux and Mac File and Directory Permissions Modification",
+      "parameters": {
+        "chmod_command": "chmod 777 /path/to/protected/file",
+        "target_file": "/path/to/protected/file"
+      }
+    }
+  ]
+}
