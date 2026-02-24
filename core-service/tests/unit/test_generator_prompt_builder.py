@@ -56,8 +56,8 @@ class TestPromptBuilder:
         assert "Number of steps: 3" in user_p
         assert "T1000" in user_p  # 첫 번째 TTP
 
-    def test_build_prompt_limits_ttps_to_20(self):
-        """TTP 개수가 20개로 제한되는지 테스트"""
+    def test_build_prompt_includes_all_provided_ttps(self):
+        """전달된 TTP가 모두 프롬프트에 포함되는지 테스트 (제한은 호출 측에서 수행)"""
         generator = ScenarioGenerator()
         generator.templates = self.mock_templates
 
@@ -67,11 +67,10 @@ class TestPromptBuilder:
             num_steps=5
         )
 
-        # 처음 20개만 포함되어야 함
+        # 전달된 TTP는 모두 포함됨 (제한은 run_generator.py 호출 측에서 수행)
         assert "T1000" in user_p  # 첫 번째
         assert "T1019" in user_p  # 20번째
-        assert "T1020" not in user_p  # 21번째는 없어야 함
-        assert "T1024" not in user_p  # 25번째는 없어야 함
+        assert "T1024" in user_p  # 25번째도 포함됨
 
     def test_build_prompt_with_empty_ttps(self):
         """TTP가 비어있을 때도 프롬프트 생성 가능"""
