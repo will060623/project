@@ -16,8 +16,9 @@ echo "---"
 echo "[+] Starting SSH server..."
 /usr/sbin/sshd
 
-# Apache 웹 서버 시작
+# Apache 웹 서버 시작 (CGI 활성화)
 echo "[+] Starting Apache HTTP server..."
+a2enmod cgi >/dev/null 2>&1 || true
 apachectl start
 
 # FTP 서버 시작 (간단 모드)
@@ -26,7 +27,7 @@ service vsftpd start 2>/dev/null || echo "[-] vsftpd failed to start (non-critic
 
 # 로그 수집 시작 (공격 탐지용)
 echo "[+] Starting log collection..."
-rsyslog 2>/dev/null || true
+rsyslogd 2>/dev/null || true
 
 echo "============================================"
 echo "[*] Victim services running:"

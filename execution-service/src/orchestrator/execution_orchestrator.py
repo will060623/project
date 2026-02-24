@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import threading
 import time
@@ -29,7 +30,9 @@ from shared.models import (
     StepResult,
 )
 
+from common.config import DEFAULT_VARIABLES
 from common.safety_guard import CommandVerdict, SafetyGuard
+from common.template_resolver import build_variable_context, resolve_command
 from docker_executor.docker_executor import DockerExecutor
 from orchestrator.selector import select_execution_mode
 
@@ -75,12 +78,16 @@ class ExecutionOrchestrator:
             return str(uuid.uuid4())
 
     def get_execution(self, exec_id: str) -> Optional[ExecutionResult]:
-        """실행 결과를 조회한다 (스레드 안전)."""
+        """실행 결과를 조회한다 (스레드 안전).
+
+        메모리에 없으면 파일 저장소에서 조회한다.
+        """
         with self._lock:
             result = self._executions.get(exec_id)
             if result is not None:
                 return result.model_copy(deep=True)
-            return None
+        # 메모리에 없으면 파일에서 로드 (evict된 오래된 결과)
+        return self.load_result_from_file(exec_id)
 
     def cancel_execution(self, exec_id: str) -> Optional[str]:
         """실행을 취소한다.
@@ -244,7 +251,73 @@ class ExecutionOrchestrator:
                 self._executions[exec_id] = result
                 self._cancelled.discard(exec_id)
             self._evict_old_executions()
+            self._persist_result(result)
             return result
+
+    def _resolve_playbook_commands(
+        self,
+        playbook: Playbook,
+        request_variables: dict[str, str],
+    ) -> list:
+        """Playbook의 모든 step 명령어에서 {{VAR}} 템플릿을 치환한다.
+
+        원본 TestStep을 변경하지 않고 새 리스트를 반환한다.
+
+        Args:
+            playbook: 원본 Playbook.
+            request_variables: 요청 레벨 변수 오버라이드.
+
+        Returns:
+            치환된 TestStep 리스트.
+
+        Raises:
+            ValueError: 미해결 변수가 발견된 경우.
+        """
+        variables = build_variable_context(
+            defaults=DEFAULT_VARIABLES,
+            playbook_vars=playbook.variables,
+            request_vars=request_variables,
+        )
+
+        resolved_steps = []
+        all_unresolved: list[tuple[int, str, list[str]]] = []
+        total_subs = 0
+
+        for i, step in enumerate(playbook.tests):
+            result = resolve_command(step.command, variables)
+
+            if result.unresolved:
+                all_unresolved.append((i, step.technique, result.unresolved))
+
+            if result.substitutions:
+                total_subs += len(result.substitutions)
+
+            update_fields: dict = {"command": result.resolved_command}
+
+            # expected_output에도 템플릿 변수가 있으면 치환
+            if step.expected_output:
+                eo_result = resolve_command(step.expected_output, variables)
+                update_fields["expected_output"] = eo_result.resolved_command
+                if eo_result.substitutions:
+                    total_subs += len(eo_result.substitutions)
+
+            resolved_step = step.model_copy(update=update_fields)
+            resolved_steps.append(resolved_step)
+
+        if all_unresolved:
+            details = "; ".join(
+                f"step[{idx}]({tech}): {', '.join(vars_)}"
+                for idx, tech, vars_ in all_unresolved
+            )
+            raise ValueError(f"미해결 템플릿 변수: {details}")
+
+        if total_subs > 0:
+            logger.info(
+                "template_variables_resolved",
+                total_substitutions=total_subs,
+            )
+
+        return resolved_steps
 
     def _execute_inner(
         self,
@@ -256,8 +329,14 @@ class ExecutionOrchestrator:
         all_success: bool,
     ) -> ExecutionResult:
         """실제 실행 로직 (execute에서 분리하여 예외 안전성 보장)."""
+
+        # 템플릿 변수 치환 (치환 → Safety Guard → 실행 순서)
+        resolved_tests = self._resolve_playbook_commands(
+            playbook, request.variables
+        )
+
         needs_docker = False
-        for step in playbook.tests:
+        for step in resolved_tests:
             mode = select_execution_mode(
                 technique=step.technique,
                 command=step.command,
@@ -303,16 +382,17 @@ class ExecutionOrchestrator:
                     self._executions[exec_id] = result
                     self._cancelled.discard(exec_id)
                 self._evict_old_executions()
+                self._persist_result(result)
                 return result
 
         try:
             # 각 단계 실행
             playbook_deadline = time.monotonic() + request.options.timeout
             per_step_timeout = max(
-                30, request.options.timeout // max(len(playbook.tests), 1)
+                30, request.options.timeout // max(len(resolved_tests), 1)
             )
 
-            for step in playbook.tests:
+            for step in resolved_tests:
                 mode = select_execution_mode(
                     technique=step.technique,
                     command=step.command,
@@ -416,6 +496,38 @@ class ExecutionOrchestrator:
                         error="VM Executor 미구현",
                     )
 
+                # expected_output 검증: exit 0이어도 출력이 기대 패턴과 불일치하면 FAILED
+                if (
+                    step.expected_output
+                    and step_result.status == ExecutionStatus.SUCCESS
+                ):
+                    try:
+                        if not re.search(step.expected_output, step_result.output):
+                            step_result = StepResult(
+                                technique=step_result.technique,
+                                command=step_result.command,
+                                execution_mode=step_result.execution_mode,
+                                status=ExecutionStatus.FAILED,
+                                output=step_result.output,
+                                error=f"출력 검증 실패: 패턴 '{step.expected_output}'이 출력에서 매칭되지 않음",
+                                duration_seconds=step_result.duration_seconds,
+                            )
+                            logger.warning(
+                                "expected_output_mismatch",
+                                technique=step.technique,
+                                pattern=step.expected_output,
+                            )
+                    except re.error as e:
+                        step_result = StepResult(
+                            technique=step_result.technique,
+                            command=step_result.command,
+                            execution_mode=step_result.execution_mode,
+                            status=ExecutionStatus.FAILED,
+                            output=step_result.output,
+                            error=f"출력 검증 정규식 오류: {e}",
+                            duration_seconds=step_result.duration_seconds,
+                        )
+
                 steps.append(step_result)
                 self._update_running_steps(exec_id, steps)
                 if step_result.status != ExecutionStatus.SUCCESS:
@@ -454,6 +566,9 @@ class ExecutionOrchestrator:
 
         self._evict_old_executions()
 
+        # 실행 결과를 JSON 파일로 영속 저장 (Dashboard, 이력 조회용)
+        self._persist_result(result)
+
         logger.info(
             "execution_finished",
             exec_id=exec_id,
@@ -462,6 +577,44 @@ class ExecutionOrchestrator:
         )
 
         return result
+
+    @staticmethod
+    def _get_log_dir() -> Path:
+        """로그 저장 디렉토리 경로를 반환한다."""
+        return Path(__file__).resolve().parents[2] / "data" / "logs"
+
+    def _persist_result(self, result: ExecutionResult) -> None:
+        """실행 결과를 JSON 파일로 저장한다.
+
+        I/O 실패 시 로그만 남기고 실행 결과 반환에는 영향을 주지 않는다.
+        """
+        try:
+            log_dir = self._get_log_dir()
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_dir / f"{result.exec_id}.json"
+            log_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+            logger.info("result_persisted", exec_id=result.exec_id, path=str(log_path))
+        except Exception as e:
+            logger.warning("result_persist_failed", exec_id=result.exec_id, error=str(e))
+
+    @classmethod
+    def load_result_from_file(cls, exec_id: str) -> Optional[ExecutionResult]:
+        """파일에서 실행 결과를 로드한다.
+
+        Args:
+            exec_id: 실행 ID.
+
+        Returns:
+            ExecutionResult 또는 None (파일 없음/파싱 실패).
+        """
+        log_path = cls._get_log_dir() / f"{exec_id}.json"
+        if not log_path.exists():
+            return None
+        try:
+            return ExecutionResult.model_validate_json(log_path.read_text(encoding="utf-8"))
+        except Exception as e:
+            logger.warning("result_load_failed", exec_id=exec_id, error=str(e))
+            return None
 
     @staticmethod
     def load_playbook_from_yaml(path: str) -> Playbook:
