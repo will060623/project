@@ -245,11 +245,21 @@ class TestLogsEndpoint:
 
 
 class TestSSEEventContract:
-    """SSE 이벤트 계약 검증 — status/cancelled/sequence/timeout."""
+    """SSE 이벤트 계약 검증 — status/cancelled/sequence/timeout.
+
+    모든 테스트에서 asyncio.sleep을 no-op으로 패치하여
+    CI 환경에서의 hang/타임아웃을 방지한다.
+    """
+
+    @staticmethod
+    def _patch_sse_sleep():
+        """SSE 루프의 asyncio.sleep을 즉시 반환하도록 패치."""
+        from unittest.mock import AsyncMock
+
+        return patch("api.server.asyncio.sleep", new_callable=AsyncMock)
 
     def test_stream_status_event(self, client) -> None:
         """RUNNING → SUCCESS 전환 시 event: status가 전송되어야 한다."""
-        import re
         from api.server import orchestrator
         from datetime import datetime, timezone
 
@@ -278,7 +288,7 @@ class TestSSEEventContract:
 
         with patch.object(
             orchestrator, "get_execution", side_effect=[running, success]
-        ):
+        ), self._patch_sse_sleep():
             response = client.get("/api/logs/aabb0001/stream")
 
         assert response.status_code == 200
@@ -300,7 +310,7 @@ class TestSSEEventContract:
 
         with patch.object(
             orchestrator, "get_execution", return_value=cancelled
-        ):
+        ), self._patch_sse_sleep():
             response = client.get("/api/logs/aabb0002/stream")
 
         assert response.status_code == 200
@@ -337,7 +347,7 @@ class TestSSEEventContract:
 
         with patch.object(
             orchestrator, "get_execution", side_effect=[running, success]
-        ):
+        ), self._patch_sse_sleep():
             response = client.get("/api/logs/aabb0003/stream")
 
         events = re.findall(r"event: (\w+)", response.text)
@@ -359,7 +369,7 @@ class TestSSEEventContract:
 
         with patch.object(
             orchestrator, "get_execution", return_value=always_running
-        ), patch("api.server._SSE_MAX_ITERATIONS", 3):
+        ), patch("api.server._SSE_MAX_ITERATIONS", 3), self._patch_sse_sleep():
             response = client.get("/api/logs/aabb0004/stream")
 
         assert response.status_code == 200

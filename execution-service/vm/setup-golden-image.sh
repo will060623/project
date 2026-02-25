@@ -60,7 +60,7 @@ fi
 
 # SHA256 체크섬 검증 (다운로드가 깨졌으면 여기서 중단)
 echo "  체크섬 검증 중..."
-EXPECTED_SHA256=$(wget -q -O - "$CLOUD_IMAGE_SHA256_URL" | grep "$CLOUD_IMAGE" | awk '{print $1}')
+EXPECTED_SHA256=$(wget -q -O - "$CLOUD_IMAGE_SHA256_URL" | grep "$CLOUD_IMAGE" | awk '{print $1}') || true
 if [ -z "$EXPECTED_SHA256" ]; then
     echo "WARNING: SHA256SUMS를 가져올 수 없습니다. 체크섬 검증을 건너뜁니다."
 else

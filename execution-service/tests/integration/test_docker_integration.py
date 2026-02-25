@@ -263,12 +263,12 @@ class TestNetworkIsolation:
         )
 
     def test_dns_resolution_blocked(self, orchestrator) -> None:
-        """attacker 컨테이너에서 외부 DNS 해석이 차단되어야 한다."""
+        """attacker 컨테이너에서 외부 DNS 조회 자체가 차단되어야 한다."""
         request = _make_request(
             [
                 {
                     "technique": "T1071",
-                    "command": "curl -s --connect-timeout 5 http://google.com",
+                    "command": "getent hosts google.com",
                     "target": "attacker",
                 },
             ],
@@ -277,5 +277,9 @@ class TestNetworkIsolation:
         result = orchestrator.execute(request)
         step = result.steps[0]
         assert step.status == ExecutionStatus.FAILED, (
-            f"DNS 해석이 성공하면 안 됨 (internal: true 위반): output={step.output}"
+            f"DNS 이름 해석이 성공하면 안 됨 (internal: true 위반): output={step.output}"
+        )
+        # getent 성공 시 IP가 출력됨 — 출력이 비어있거나 에러여야 함
+        assert "google.com" not in step.output or step.error, (
+            "DNS 조회가 IP를 반환하면 격리가 깨진 것"
         )
