@@ -16,6 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 CLOUD_IMAGE_URL="https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img"
+CLOUD_IMAGE_SHA256_URL="https://cloud-images.ubuntu.com/jammy/current/SHA256SUMS"
 CLOUD_IMAGE="jammy-server-cloudimg-amd64.img"
 GOLDEN_IMAGE="victim-golden.qcow2"
 SEED_ISO="seed.iso"
@@ -47,7 +48,7 @@ else
 fi
 echo ""
 
-# 2. Ubuntu Cloud Image 다운로드
+# 2. Ubuntu Cloud Image 다운로드 + 체크섬 검증
 echo "[2/6] Ubuntu 22.04 Cloud Image 다운로드..."
 if [ -f "$CLOUD_IMAGE" ]; then
     echo "  이미 존재함: $CLOUD_IMAGE ($(du -h "$CLOUD_IMAGE" | cut -f1))"
@@ -55,6 +56,23 @@ else
     echo "  다운로드 중: $CLOUD_IMAGE_URL"
     wget -q --show-progress -O "$CLOUD_IMAGE" "$CLOUD_IMAGE_URL"
     echo "  완료: $(du -h "$CLOUD_IMAGE" | cut -f1)"
+fi
+
+# SHA256 체크섬 검증 (다운로드가 깨졌으면 여기서 중단)
+echo "  체크섬 검증 중..."
+EXPECTED_SHA256=$(wget -q -O - "$CLOUD_IMAGE_SHA256_URL" | grep "$CLOUD_IMAGE" | awk '{print $1}')
+if [ -z "$EXPECTED_SHA256" ]; then
+    echo "WARNING: SHA256SUMS를 가져올 수 없습니다. 체크섬 검증을 건너뜁니다."
+else
+    ACTUAL_SHA256=$(sha256sum "$CLOUD_IMAGE" | awk '{print $1}')
+    if [ "$EXPECTED_SHA256" != "$ACTUAL_SHA256" ]; then
+        echo "ERROR: 체크섬 불일치!"
+        echo "  기대값: $EXPECTED_SHA256"
+        echo "  실제값: $ACTUAL_SHA256"
+        echo "  파일을 삭제하고 다시 실행하세요: rm $CLOUD_IMAGE"
+        exit 1
+    fi
+    echo "  체크섬 OK: ${ACTUAL_SHA256:0:16}..."
 fi
 echo ""
 
@@ -163,11 +181,46 @@ if [ $CLOUD_ELAPSED -ge $MAX_CLOUD_WAIT ]; then
     exit 1
 fi
 
-# 커널 모듈 빌드 확인
-echo "  커널 모듈 빌드 확인..."
-sshpass -p "password123" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    -p "$SSH_PORT" victim@127.0.0.1 \
-    "ls -la /opt/modules/hello.ko 2>/dev/null && echo 'KERNEL_MODULE_OK' || echo 'KERNEL_MODULE_MISSING'" 2>/dev/null
+# 프로비저닝 결과 검증
+echo "  프로비저닝 검증 중..."
+SSH_CMD="sshpass -p password123 ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p $SSH_PORT victim@127.0.0.1"
+VERIFY_FAIL=0
+
+# (a) 커널 모듈
+if $SSH_CMD "test -f /opt/modules/hello.ko" 2>/dev/null; then
+    echo "    [OK] 커널 모듈: hello.ko"
+else
+    echo "    [WARN] 커널 모듈: hello.ko 없음 (커널 헤더 미설치 가능)"
+fi
+
+# (b) SSH 설정
+if $SSH_CMD "grep -q '^PermitRootLogin yes' /etc/ssh/sshd_config" 2>/dev/null; then
+    echo "    [OK] SSH: PermitRootLogin yes"
+else
+    echo "    [FAIL] SSH: PermitRootLogin 설정 미반영"
+    VERIFY_FAIL=1
+fi
+
+# (c) Apache 디렉토리 리스팅
+if $SSH_CMD "test ! -f /var/www/html/index.html && apache2ctl -M 2>/dev/null | grep -q autoindex" 2>/dev/null; then
+    echo "    [OK] Apache: 디렉토리 리스팅 활성화"
+else
+    echo "    [WARN] Apache: 디렉토리 리스팅 상태 확인 불가"
+fi
+
+# (d) 민감 파일 + 소유권
+if $SSH_CMD "test -f /home/victim/confidential/secrets.txt && test \$(stat -c %U /home/victim/confidential/secrets.txt) = victim" 2>/dev/null; then
+    echo "    [OK] secrets.txt: 존재 + victim 소유"
+else
+    echo "    [FAIL] secrets.txt: 파일 없음 또는 소유권 오류"
+    VERIFY_FAIL=1
+fi
+
+if [ $VERIFY_FAIL -ne 0 ]; then
+    echo ""
+    echo "ERROR: 필수 프로비저닝 항목이 실패했습니다. 로그를 확인하세요: $QEMU_LOG"
+    exit 1
+fi
 
 # VM 종료
 echo ""
@@ -175,9 +228,17 @@ echo "[6/6] VM 종료 + 정리..."
 sshpass -p "password123" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -p "$SSH_PORT" victim@127.0.0.1 "sudo shutdown -h now" 2>/dev/null || true
 
-# QEMU 종료 대기
-sleep 5
+# QEMU 종료 대기 (최대 30초, 디스크 flush 시간 확보)
+echo "  QEMU 종료 대기 중..."
+for i in $(seq 1 30); do
+    if ! kill -0 "$QEMU_PID" 2>/dev/null; then
+        echo "  QEMU 정상 종료 (${i}초)"
+        break
+    fi
+    sleep 1
+done
 if kill -0 "$QEMU_PID" 2>/dev/null; then
+    echo "  QEMU가 응답하지 않아 강제 종료합니다."
     kill "$QEMU_PID" 2>/dev/null || true
     wait "$QEMU_PID" 2>/dev/null || true
 fi

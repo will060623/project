@@ -236,3 +236,46 @@ class TestCancellation:
         if exec_id[0]:
             result = orchestrator.get_execution(exec_id[0])
             assert result.status == ExecutionStatus.CANCELLED
+
+
+# ── Network Isolation ──
+
+
+class TestNetworkIsolation:
+    """internal: true 네트워크 격리 검증 — 외부 egress 차단 확인."""
+
+    def test_egress_blocked(self, orchestrator) -> None:
+        """attacker 컨테이너에서 외부 IP로의 통신이 차단되어야 한다."""
+        request = _make_request(
+            [
+                {
+                    "technique": "T1048",
+                    "command": "curl -s --connect-timeout 3 -o /dev/null http://8.8.8.8",
+                    "target": "attacker",
+                },
+            ],
+            timeout=30,
+        )
+        result = orchestrator.execute(request)
+        step = result.steps[0]
+        assert step.status == ExecutionStatus.FAILED, (
+            f"외부 통신이 성공하면 안 됨 (internal: true 위반): output={step.output}"
+        )
+
+    def test_dns_resolution_blocked(self, orchestrator) -> None:
+        """attacker 컨테이너에서 외부 DNS 해석이 차단되어야 한다."""
+        request = _make_request(
+            [
+                {
+                    "technique": "T1071",
+                    "command": "curl -s --connect-timeout 5 http://google.com",
+                    "target": "attacker",
+                },
+            ],
+            timeout=30,
+        )
+        result = orchestrator.execute(request)
+        step = result.steps[0]
+        assert step.status == ExecutionStatus.FAILED, (
+            f"DNS 해석이 성공하면 안 됨 (internal: true 위반): output={step.output}"
+        )

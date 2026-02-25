@@ -44,6 +44,7 @@ app = FastAPI(
 orchestrator = ExecutionOrchestrator()
 
 _EXEC_ID_RE = re.compile(r"^[a-f0-9\-]{1,64}\Z")
+_SSE_MAX_ITERATIONS = 600  # SSE 스트리밍 최대 반복 (1초 간격 → 10분)
 
 
 def _validate_exec_id(exec_id: str) -> None:
@@ -215,7 +216,7 @@ async def stream_logs(exec_id: str) -> StreamingResponse:
         prev_status = None
         safe_id = exec_id.replace("\n", "").replace("\r", "")
 
-        for _ in range(600):  # 최대 10분 (1초 간격)
+        for _ in range(_SSE_MAX_ITERATIONS):  # 최대 10분 (1초 간격)
             loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(
                 None, orchestrator.get_execution, exec_id

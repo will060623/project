@@ -244,6 +244,129 @@ class TestLogsEndpoint:
         assert "event: step" in response.text
 
 
+class TestSSEEventContract:
+    """SSE 이벤트 계약 검증 — status/cancelled/sequence/timeout."""
+
+    def test_stream_status_event(self, client) -> None:
+        """RUNNING → SUCCESS 전환 시 event: status가 전송되어야 한다."""
+        import re
+        from api.server import orchestrator
+        from datetime import datetime, timezone
+
+        running = ExecutionResult(
+            exec_id="aabb0001",
+            scenario="Status Test",
+            status=ExecutionStatus.RUNNING,
+            started_at=datetime.now(timezone.utc),
+            steps=[],
+        )
+        success = ExecutionResult(
+            exec_id="aabb0001",
+            scenario="Status Test",
+            status=ExecutionStatus.SUCCESS,
+            started_at=datetime.now(timezone.utc),
+            steps=[
+                StepResult(
+                    technique="T1059",
+                    command="whoami",
+                    execution_mode=ExecutionMode.DOCKER,
+                    status=ExecutionStatus.SUCCESS,
+                    output="victim",
+                )
+            ],
+        )
+
+        with patch.object(
+            orchestrator, "get_execution", side_effect=[running, success]
+        ):
+            response = client.get("/api/logs/aabb0001/stream")
+
+        assert response.status_code == 200
+        assert "event: status\ndata: running" in response.text
+        assert "event: status\ndata: success" in response.text
+
+    def test_stream_cancelled_emits_done(self, client) -> None:
+        """CANCELLED 상태의 실행은 event: done에 cancelled를 포함해야 한다."""
+        from api.server import orchestrator
+        from datetime import datetime, timezone
+
+        cancelled = ExecutionResult(
+            exec_id="aabb0002",
+            scenario="Cancel Test",
+            status=ExecutionStatus.CANCELLED,
+            started_at=datetime.now(timezone.utc),
+            steps=[],
+        )
+
+        with patch.object(
+            orchestrator, "get_execution", return_value=cancelled
+        ):
+            response = client.get("/api/logs/aabb0002/stream")
+
+        assert response.status_code == 200
+        assert "event: done\ndata: cancelled" in response.text
+
+    def test_stream_event_sequence(self, client) -> None:
+        """단일 스트림에서 status → step → status → done 순서가 보장되어야 한다."""
+        import re
+        from api.server import orchestrator
+        from datetime import datetime, timezone
+
+        running = ExecutionResult(
+            exec_id="aabb0003",
+            scenario="Sequence Test",
+            status=ExecutionStatus.RUNNING,
+            started_at=datetime.now(timezone.utc),
+            steps=[],
+        )
+        success = ExecutionResult(
+            exec_id="aabb0003",
+            scenario="Sequence Test",
+            status=ExecutionStatus.SUCCESS,
+            started_at=datetime.now(timezone.utc),
+            steps=[
+                StepResult(
+                    technique="T1059",
+                    command="id",
+                    execution_mode=ExecutionMode.DOCKER,
+                    status=ExecutionStatus.SUCCESS,
+                    output="uid=0",
+                )
+            ],
+        )
+
+        with patch.object(
+            orchestrator, "get_execution", side_effect=[running, success]
+        ):
+            response = client.get("/api/logs/aabb0003/stream")
+
+        events = re.findall(r"event: (\w+)", response.text)
+        # 1회차: status(running) / 2회차: step, status(success), done
+        assert events == ["status", "step", "status", "done"]
+
+    def test_stream_loop_timeout(self, client) -> None:
+        """스트림 루프 소진 시 event: timeout이 전송되어야 한다."""
+        from api.server import orchestrator
+        from datetime import datetime, timezone
+
+        always_running = ExecutionResult(
+            exec_id="aabb0004",
+            scenario="Timeout Test",
+            status=ExecutionStatus.RUNNING,
+            started_at=datetime.now(timezone.utc),
+            steps=[],
+        )
+
+        with patch.object(
+            orchestrator, "get_execution", return_value=always_running
+        ), patch("api.server._SSE_MAX_ITERATIONS", 3):
+            response = client.get("/api/logs/aabb0004/stream")
+
+        assert response.status_code == 200
+        assert "event: timeout" in response.text
+        assert "스트리밍 타임아웃" in response.text
+
+
 class TestTimeoutValidation:
     def test_timeout_zero_rejected(self, client) -> None:
         """timeout=0은 유효성 검사에서 거부되어야 한다."""
