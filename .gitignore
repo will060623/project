@@ -44,9 +44,11 @@ core-service/data/attack/enterprise-attack.json
 # Execution logs (generated at runtime)
 execution-service/data/logs/*.json
 
-# VM images (large binary files)
-execution-service/vm/*.qcow2
+# VM images & build artifacts
+execution-service/vm/**/*.qcow2
 execution-service/vm/*.img
+execution-service/vm/*.iso
+execution-service/vm/*.log
 
 # Documents (original planning doc)
 *.docx

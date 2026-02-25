@@ -8,7 +8,7 @@
 #   ./setup-golden-image.sh
 #
 # 필요한 패키지:
-#   sudo apt install qemu-system-x86 qemu-utils cloud-image-utils
+#   sudo apt install qemu-system-x86 qemu-utils cloud-image-utils sshpass
 
 set -euo pipefail
 
@@ -27,10 +27,10 @@ echo ""
 
 # 1. 필수 도구 확인
 echo "[1/6] 필수 도구 확인..."
-for cmd in qemu-system-x86_64 qemu-img cloud-localds; do
+for cmd in qemu-system-x86_64 qemu-img cloud-localds sshpass; do
     if ! command -v "$cmd" &>/dev/null; then
         echo "ERROR: $cmd 이(가) 설치되지 않았습니다."
-        echo "  sudo apt install qemu-system-x86 qemu-utils cloud-image-utils"
+        echo "  sudo apt install qemu-system-x86 qemu-utils cloud-image-utils sshpass"
         exit 1
     fi
 done
@@ -76,13 +76,22 @@ qemu-img resize "$GOLDEN_IMAGE" 10G
 echo "  완료: $(du -h "$GOLDEN_IMAGE" | cut -f1)"
 echo ""
 
+# 포트 충돌 확인
+if ss -tlnp 2>/dev/null | grep -q ":${SSH_PORT} "; then
+    echo "ERROR: 포트 ${SSH_PORT}이(가) 이미 사용 중입니다."
+    echo "  ss -tlnp | grep :${SSH_PORT}"
+    echo "  기존 QEMU 프로세스를 종료하거나 SSH_PORT를 변경하세요."
+    exit 1
+fi
+
 # 5. VM 부팅 + cloud-init 프로비저닝
 echo "[5/6] VM 부팅 + cloud-init 프로비저닝..."
 echo "  cloud-init 완료까지 2-5분 소요됩니다."
 echo "  SSH 접속 대기 중... (포트: $SSH_PORT)"
 echo ""
 
-# QEMU 백그라운드 실행
+# QEMU 백그라운드 실행 (콘솔 출력을 로그 파일로 리다이렉트)
+QEMU_LOG="$SCRIPT_DIR/qemu-build.log"
 qemu-system-x86_64 \
     -machine "q35,accel=$ACCEL" \
     -m 1024 \
@@ -93,17 +102,29 @@ qemu-system-x86_64 \
     -netdev "user,id=net0,hostfwd=tcp::${SSH_PORT}-:22" \
     -device "virtio-net-pci,netdev=net0" \
     -pidfile /tmp/qemu-golden-build.pid \
-    &
+    > "$QEMU_LOG" 2>&1 &
 
 QEMU_PID=$!
+
+# QEMU 정리 trap — 에러로 스크립트가 중단되어도 QEMU를 종료
+cleanup_qemu() {
+    if [ -n "${QEMU_PID:-}" ] && kill -0 "$QEMU_PID" 2>/dev/null; then
+        echo "  QEMU 프로세스 정리 중 (PID: $QEMU_PID)..."
+        kill "$QEMU_PID" 2>/dev/null || true
+        wait "$QEMU_PID" 2>/dev/null || true
+    fi
+}
+trap cleanup_qemu EXIT
+
 echo "  QEMU PID: $QEMU_PID"
+echo "  콘솔 로그: $QEMU_LOG"
 
 # SSH 대기 (최대 5분)
 echo "  SSH 대기 중..."
 MAX_WAIT=300
 ELAPSED=0
 while [ $ELAPSED -lt $MAX_WAIT ]; do
-    if sshpass -p "password123" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 \
+    if sshpass -p "password123" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 \
         -p "$SSH_PORT" victim@127.0.0.1 "echo SSH_OK" 2>/dev/null | grep -q "SSH_OK"; then
         echo "  SSH 접속 성공! (${ELAPSED}초 경과)"
         break
@@ -124,7 +145,7 @@ echo "  cloud-init 완료 대기 중..."
 MAX_CLOUD_WAIT=180
 CLOUD_ELAPSED=0
 while [ $CLOUD_ELAPSED -lt $MAX_CLOUD_WAIT ]; do
-    if sshpass -p "password123" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 \
+    if sshpass -p "password123" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 \
         -p "$SSH_PORT" victim@127.0.0.1 \
         "test -f /var/lib/cloud/instance/boot-finished && echo DONE" 2>/dev/null | grep -q "DONE"; then
         echo "  cloud-init 완료! (추가 ${CLOUD_ELAPSED}초)"
@@ -135,16 +156,23 @@ while [ $CLOUD_ELAPSED -lt $MAX_CLOUD_WAIT ]; do
     echo "  ... cloud-init 진행 중 (${CLOUD_ELAPSED}초)"
 done
 
+if [ $CLOUD_ELAPSED -ge $MAX_CLOUD_WAIT ]; then
+    echo "ERROR: cloud-init 완료 시간 초과 (${MAX_CLOUD_WAIT}초)"
+    echo "  로그 확인: $QEMU_LOG"
+    kill "$QEMU_PID" 2>/dev/null || true
+    exit 1
+fi
+
 # 커널 모듈 빌드 확인
 echo "  커널 모듈 빌드 확인..."
-sshpass -p "password123" ssh -o StrictHostKeyChecking=no \
+sshpass -p "password123" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -p "$SSH_PORT" victim@127.0.0.1 \
     "ls -la /opt/modules/hello.ko 2>/dev/null && echo 'KERNEL_MODULE_OK' || echo 'KERNEL_MODULE_MISSING'" 2>/dev/null
 
 # VM 종료
 echo ""
 echo "[6/6] VM 종료 + 정리..."
-sshpass -p "password123" ssh -o StrictHostKeyChecking=no \
+sshpass -p "password123" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -p "$SSH_PORT" victim@127.0.0.1 "sudo shutdown -h now" 2>/dev/null || true
 
 # QEMU 종료 대기
@@ -164,7 +192,7 @@ echo "  크기: $(du -h "$GOLDEN_IMAGE" | cut -f1)"
 echo ""
 echo "테스트:"
 echo "  # overlay 생성"
-echo "  qemu-img create -f qcow2 -b $GOLDEN_IMAGE -F qcow2 overlays/test-overlay.qcow2"
+echo "  qemu-img create -f qcow2 -b $SCRIPT_DIR/$GOLDEN_IMAGE -F qcow2 overlays/test-overlay.qcow2"
 echo ""
 echo "  # overlay로 VM 부팅"
 echo "  qemu-system-x86_64 -machine q35,accel=$ACCEL -m 512 -smp 2 -nographic \\"
