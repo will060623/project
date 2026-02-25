@@ -4,6 +4,7 @@ ScenarioGenerator 실행 예제
 LLM을 사용하여 공격 시나리오를 생성합니다.
 """
 
+import re
 import sys
 import json
 import yaml
@@ -56,6 +57,100 @@ def load_ttps_from_database(limit: int = 20) -> list[TTP]:
         ttps.append(ttp)
 
     return ttps
+
+
+# MITRE ATT&CK technique → kill chain phase 매핑
+_PHASE_MAP = {
+    'T1046': 'discovery',   'T1082': 'discovery',   'T1033': 'discovery',
+    'T1083': 'discovery',   'T1087': 'discovery',   'T1518': 'discovery',
+    'T1044': 'discovery',   'T1057': 'discovery',   'T1049': 'discovery',
+    'T1190': 'initial-access', 'T1133': 'initial-access', 'T1078': 'initial-access',
+    'T1059': 'execution',   'T1203': 'execution',   'T1106': 'execution',
+    'T1548': 'privilege-escalation', 'T1134': 'privilege-escalation',
+    'T1574': 'privilege-escalation', 'T1068': 'privilege-escalation',
+    'T1037': 'persistence', 'T1543': 'persistence', 'T1053': 'persistence',
+    'T1136': 'persistence', 'T1098': 'persistence',
+    'T1110': 'credential-access', 'T1555': 'credential-access',
+    'T1021': 'lateral-movement', 'T1210': 'lateral-movement',
+    'T1560': 'collection',  'T1005': 'collection',
+    'T1041': 'exfiltration', 'T1567': 'exfiltration',
+    'T1070': 'defense-evasion', 'T1027': 'defense-evasion',
+}
+
+_PHASE_PREFIX = {
+    'discovery': 'recon',       'initial-access': 'access',
+    'execution': 'exec',        'privilege-escalation': 'privesc',
+    'persistence': 'persist',   'credential-access': 'cred',
+    'lateral-movement': 'lateral', 'collection': 'collect',
+    'exfiltration': 'exfil',    'defense-evasion': 'evasion',
+}
+
+
+def _get_phase(technique_id: str) -> str:
+    """Technique ID → kill chain phase"""
+    base = technique_id.split('.')[0]
+    return _PHASE_MAP.get(base, 'execution')
+
+
+def _build_playbook_dict(scenario, objective: str, platform: str) -> dict:
+    """Scenario 객체 → 최적 Playbook YAML dict 변환"""
+    # 커맨드에서 {{VARIABLE}} 플레이스홀더 추출
+    all_commands = ' '.join(
+        step.parameters.get('command', '') for step in scenario.steps
+    )
+    template_vars = sorted(set(re.findall(r'\{\{(\w+)\}\}', all_commands)))
+
+    # 단계별 phase 순서 추출 (중복 제거, 순서 유지)
+    seen_phases = set()
+    tactics = []
+    for step in scenario.steps:
+        phase = _get_phase(step.technique)
+        if phase not in seen_phases:
+            tactics.append(phase)
+            seen_phases.add(phase)
+
+    # phase별 카운터로 고유 ID 생성 (recon-01, privesc-01, ...)
+    phase_counters: dict[str, int] = {}
+    steps_list = []
+    prev_id = None
+
+    for i, step in enumerate(scenario.steps):
+        phase = _get_phase(step.technique)
+        prefix = _PHASE_PREFIX.get(phase, 'step')
+        phase_counters[prefix] = phase_counters.get(prefix, 0) + 1
+        step_id = f"{prefix}-{phase_counters[prefix]:02d}"
+
+        command = step.parameters.get('command', step.description)
+        expected = step.parameters.get('expected_output')
+
+        entry = {
+            'id': step_id,
+            'phase': phase,
+            'technique': step.technique,
+            'name': command[:60] if len(command) > 60 else command,
+            'target': step.parameters.get('target', 'victim'),
+            'command': command,
+            'expected_output': expected,
+            'timeout': 30,
+            'on_failure': 'stop' if i < 2 else 'continue',
+        }
+        if prev_id is not None:
+            entry['depends_on'] = prev_id
+
+        steps_list.append(entry)
+        prev_id = step_id
+
+    return {
+        'scenario': scenario.scenario_name,
+        'description': objective,
+        'objective': objective.replace(' ', '_').lower(),
+        'platform': platform.lower(),
+        'severity': 'high',
+        'tactics': tactics,
+        'variables': {var: f'{var} 값' for var in template_vars},
+        'tests': steps_list,
+        'cleanup': [],
+    }
 
 
 def main():
@@ -116,42 +211,32 @@ API 키: GROQ_API_KEY 환경변수 또는 직접 입력
     logger.info(f"✓ Scenario generated: '{scenario.scenario_name}'")
 
     # 4. 결과 출력
+    playbook_dict = _build_playbook_dict(scenario, objective, platform="Linux")
+
     print("\n[4/4] Generated Playbook:")
     print("="*70)
-    print(f"Scenario: {scenario.scenario_name}")
-    print(f"\nTests ({len(scenario.steps)}):")
+    print(f"Scenario : {playbook_dict['scenario']}")
+    print(f"Tactics  : {' → '.join(playbook_dict['tactics'])}")
+    if playbook_dict['variables']:
+        print(f"Variables: {', '.join(playbook_dict['variables'])}")
+    print(f"\nTests ({len(playbook_dict['tests'])}):")
 
-    for i, step in enumerate(scenario.steps, 1):
-        print(f"\n  {i}. [{step.technique}] (target: {step.parameters.get('target', 'victim')})")
-        print(f"     Command: {step.parameters.get('command', step.description)}")
-        if step.parameters.get('expected_output'):
-            print(f"     Expected: {step.parameters['expected_output']}")
+    for step in playbook_dict['tests']:
+        print(f"\n  [{step['id']}] {step['technique']} | {step['phase']} | target: {step['target']}")
+        print(f"    Command : {step['command']}")
+        if step.get('expected_output'):
+            print(f"    Expected: {step['expected_output']}")
+        deps = f" (depends: {step['depends_on']})" if step.get('depends_on') else ""
+        print(f"    timeout={step['timeout']}s  on_failure={step['on_failure']}{deps}")
 
     print("\n" + "="*70)
 
-    # 5. YAML 저장 (Playbook 형식)
+    # 5. YAML 저장 (최적 Playbook 형식)
     output_dir = project_root / "core-service/data/scenarios"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     filename = objective.replace(" ", "_")[:30] + ".yaml"
     output_path = output_dir / filename
-
-    playbook_dict = {
-        'scenario': scenario.scenario_name,
-        'tests': [
-            {
-                'technique': step.technique,
-                'command': step.parameters.get('command', step.description),
-                'target': step.parameters.get('target', 'victim'),
-                **(
-                    {'expected_output': step.parameters['expected_output']}
-                    if step.parameters.get('expected_output')
-                    else {}
-                ),
-            }
-            for step in scenario.steps
-        ]
-    }
 
     with open(output_path, 'w', encoding='utf-8') as f:
         yaml.dump(playbook_dict, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
