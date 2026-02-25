@@ -7,6 +7,7 @@ LLM을 사용하여 공격 시나리오를 생성합니다.
 import re
 import sys
 import json
+import uuid
 import yaml
 from pathlib import Path
 
@@ -77,79 +78,99 @@ _PHASE_MAP = {
     'T1070': 'defense-evasion', 'T1027': 'defense-evasion',
 }
 
-_PHASE_PREFIX = {
-    'discovery': 'recon',       'initial-access': 'access',
-    'execution': 'exec',        'privilege-escalation': 'privesc',
-    'persistence': 'persist',   'credential-access': 'cred',
-    'lateral-movement': 'lateral', 'collection': 'collect',
-    'exfiltration': 'exfil',    'defense-evasion': 'evasion',
-}
-
-
 def _get_phase(technique_id: str) -> str:
     """Technique ID → kill chain phase"""
     base = technique_id.split('.')[0]
     return _PHASE_MAP.get(base, 'execution')
 
 
-def _build_playbook_dict(scenario, objective: str, platform: str) -> dict:
-    """Scenario 객체 → 최적 Playbook YAML dict 변환"""
-    # 커맨드에서 {{VARIABLE}} 플레이스홀더 추출
+# 사전 설치 확인이 필요한 외부 도구 목록
+_EXTERNAL_TOOLS = {'nmap', 'curl', 'wget', 'sshpass', 'nc', 'netcat', 'python3', 'python', 'tar', 'find'}
+
+
+def _build_atomic_dict(scenario, objective: str, platform: str) -> dict:
+    """Scenario 객체 → Atomic Red Team YAML dict 변환"""
+    # 전체 커맨드에서 {{VARIABLE}} 플레이스홀더 추출
     all_commands = ' '.join(
         step.parameters.get('command', '') for step in scenario.steps
     )
-    template_vars = sorted(set(re.findall(r'\{\{(\w+)\}\}', all_commands)))
+    all_vars = sorted(set(re.findall(r'\{\{(\w+)\}\}', all_commands)))
 
-    # 단계별 phase 순서 추출 (중복 제거, 순서 유지)
-    seen_phases = set()
-    tactics = []
-    for step in scenario.steps:
-        phase = _get_phase(step.technique)
-        if phase not in seen_phases:
-            tactics.append(phase)
-            seen_phases.add(phase)
+    # 전체 변수 선언 (Atomic Red Team: #{variable} 문법)
+    global_input_args = {
+        var.lower(): {
+            'description': var,
+            'type': 'string',
+            'default': f'<{var}>',
+        }
+        for var in all_vars
+    }
 
-    # phase별 카운터로 고유 ID 생성 (recon-01, privesc-01, ...)
-    phase_counters: dict[str, int] = {}
-    steps_list = []
-    prev_id = None
+    # 각 테스트에 UUID 사전 생성 (depends_on 참조용)
+    guids = [str(uuid.uuid4()) for _ in scenario.steps]
 
+    atomic_tests = []
     for i, step in enumerate(scenario.steps):
-        phase = _get_phase(step.technique)
-        prefix = _PHASE_PREFIX.get(phase, 'step')
-        phase_counters[prefix] = phase_counters.get(prefix, 0) + 1
-        step_id = f"{prefix}-{phase_counters[prefix]:02d}"
-
         command = step.parameters.get('command', step.description)
         expected = step.parameters.get('expected_output')
+        target = step.parameters.get('target', 'victim')
+        phase = _get_phase(step.technique)
+        elevation_required = bool(re.search(r'\bsudo\b', command))
 
-        entry = {
-            'id': step_id,
-            'phase': phase,
-            'technique': step.technique,
-            'name': command[:60] if len(command) > 60 else command,
-            'target': step.parameters.get('target', 'victim'),
-            'command': command,
-            'expected_output': expected,
-            'timeout': 30,
-            'on_failure': 'stop' if i < 2 else 'continue',
+        # {{VAR}} → #{var} (Atomic Red Team 변수 문법으로 변환)
+        atomic_command = re.sub(
+            r'\{\{(\w+)\}\}',
+            lambda m: f'#{{{m.group(1).lower()}}}',
+            command
+        )
+
+        # 이 테스트에서 실제 사용하는 변수만 input_arguments에 포함
+        test_vars = sorted(set(re.findall(r'\{\{(\w+)\}\}', command)))
+        test_input_args = {
+            var.lower(): global_input_args[var.lower()]
+            for var in test_vars
         }
-        if prev_id is not None:
-            entry['depends_on'] = prev_id
 
-        steps_list.append(entry)
-        prev_id = step_id
+        # 외부 도구 사전 조건 확인
+        first_cmd = command.strip().split()[0].lstrip('(') if command.strip() else ''
+        dependencies = []
+        if first_cmd in _EXTERNAL_TOOLS:
+            dependencies.append({
+                'description': f'{first_cmd} must be installed',
+                'prereq_command': f'which {first_cmd}',
+                'get_prereq_command': f'apt-get install -y {first_cmd} 2>/dev/null || true',
+            })
+
+        test = {
+            'name': command[:60] if len(command) > 60 else command,
+            'auto_generated_guid': guids[i],
+            'description': f'[{phase}] {step.technique} — {command}',
+            'attack_technique': step.technique,
+            'supported_platforms': [platform.lower()],
+            'input_arguments': test_input_args,
+            'executor': {
+                'name': 'sh',
+                'target': target,
+                'elevation_required': elevation_required,
+                'command': atomic_command + '\n',
+                'cleanup_command': '',
+            },
+        }
+
+        if expected is not None:
+            test['expected_output'] = expected
+        if i > 0:
+            test['depends_on'] = guids[i - 1]
+        if dependencies:
+            test['dependencies'] = dependencies
+
+        atomic_tests.append(test)
 
     return {
         'scenario': scenario.scenario_name,
         'description': objective,
-        'objective': objective.replace(' ', '_').lower(),
         'platform': platform.lower(),
-        'severity': 'high',
-        'tactics': tactics,
-        'variables': {var: f'{var} 값' for var in template_vars},
-        'tests': steps_list,
-        'cleanup': [],
+        'atomic_tests': atomic_tests,
     }
 
 
@@ -211,27 +232,29 @@ API 키: GROQ_API_KEY 환경변수 또는 직접 입력
     logger.info(f"✓ Scenario generated: '{scenario.scenario_name}'")
 
     # 4. 결과 출력
-    playbook_dict = _build_playbook_dict(scenario, objective, platform="Linux")
+    atomic_dict = _build_atomic_dict(scenario, objective, platform="Linux")
 
-    print("\n[4/4] Generated Playbook:")
+    print("\n[4/4] Generated Atomic Red Team Playbook:")
     print("="*70)
-    print(f"Scenario : {playbook_dict['scenario']}")
-    print(f"Tactics  : {' → '.join(playbook_dict['tactics'])}")
-    if playbook_dict['variables']:
-        print(f"Variables: {', '.join(playbook_dict['variables'])}")
-    print(f"\nTests ({len(playbook_dict['tests'])}):")
+    print(f"Scenario : {atomic_dict['scenario']}")
+    print(f"Platform : {atomic_dict['platform']}")
+    print(f"\nAtomic Tests ({len(atomic_dict['atomic_tests'])}):")
 
-    for step in playbook_dict['tests']:
-        print(f"\n  [{step['id']}] {step['technique']} | {step['phase']} | target: {step['target']}")
-        print(f"    Command : {step['command']}")
-        if step.get('expected_output'):
-            print(f"    Expected: {step['expected_output']}")
-        deps = f" (depends: {step['depends_on']})" if step.get('depends_on') else ""
-        print(f"    timeout={step['timeout']}s  on_failure={step['on_failure']}{deps}")
+    for test in atomic_dict['atomic_tests']:
+        print(f"\n  [{test['attack_technique']}] {test['name']}")
+        print(f"    GUID   : {test['auto_generated_guid']}")
+        print(f"    Target : {test['executor']['target']}  elevation={test['executor']['elevation_required']}")
+        print(f"    Command: {test['executor']['command'].strip()}")
+        if test.get('expected_output'):
+            print(f"    Expected: {test['expected_output']}")
+        if test.get('depends_on'):
+            print(f"    Depends: {test['depends_on']}")
+        if test.get('dependencies'):
+            print(f"    Prereq : {test['dependencies'][0]['prereq_command']}")
 
     print("\n" + "="*70)
 
-    # 5. YAML 저장 (최적 Playbook 형식)
+    # 5. YAML 저장 (Atomic Red Team 형식)
     output_dir = project_root / "core-service/data/scenarios"
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -239,7 +262,7 @@ API 키: GROQ_API_KEY 환경변수 또는 직접 입력
     output_path = output_dir / filename
 
     with open(output_path, 'w', encoding='utf-8') as f:
-        yaml.dump(playbook_dict, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
+        yaml.dump(atomic_dict, f, default_flow_style=False, allow_unicode=True, sort_keys=False)
 
     logger.info(f"✓ Scenario saved to: {output_path}")
 
