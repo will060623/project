@@ -5,7 +5,7 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -33,7 +33,7 @@ class ExecutionStatus(str, enum.Enum):
     CANCELLED = "cancelled"
 
 
-# ── ATT&CK 데이터 모델 (Collector용) ──
+# ── ATT&CK 데이터 모델 (Core Service용) ──
 
 
 @dataclass
@@ -51,18 +51,23 @@ class TTP:
 @dataclass
 class AttackStep:
     """시나리오의 각 단계"""
-    stage: str
-    ttp_id: str
     description: str
+    technique: str = ""  # "T1566.001 - Phishing: Spearphishing Attachment" 형식
+    parameters: Dict[str, Any] = field(default_factory=dict)
+    # 하위 호환성을 위해 유지
+    stage: Optional[str] = None
+    ttp_id: Optional[str] = None
 
 
 @dataclass
 class Scenario:
     """공격 시나리오"""
-    name: str
+    scenario_name: str
     description: str
-    objective: str
     steps: List[AttackStep]
+    # 하위 호환성을 위해 유지
+    name: Optional[str] = None
+    objective: Optional[str] = None
 
 
 # ── Playbook 관련 모델 (Execution Service용) ──

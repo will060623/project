@@ -24,18 +24,13 @@ class TestRealLLM:
     """Real LLM integration tests"""
 
     def test_real_llm_generation(self):
-        """Test with TinyLlama-1.1B (smallest viable model)"""
+        """Test with Ollama model"""
 
-        # Model will be downloaded to ~/.cache/huggingface/
-        model_name = "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
+        model_name = "gemma2:9b"
 
-        print(f"\nDownloading/loading model: {model_name}")
-        print("This may take 2-10 minutes on first run...")
+        print(f"\nLoading Ollama model: {model_name}")
 
-        generator = ScenarioGenerator(
-            model_path=model_name,
-            use_mock=False
-        )
+        generator = ScenarioGenerator(model_name=model_name)
 
         # Simple test scenario
         ttps = [

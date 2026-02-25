@@ -1,0 +1,42 @@
+{
+  "name": "Network Evasion and Privilege Escalation",
+  "description": "Advanced compromise on Linux server to evade security measures",
+  "objective": "Exfiltrate sensitive data while maintaining privilege escalation",
+  "steps": [
+    {
+      "stage": "initial-access",
+      "ttp": "T1079",
+      "description": "Use root shell from compromised system"
+    },
+    {
+      "stage": "execution",
+      "ttp": "T1546.001",
+      "description": "Process injection into a legitimate application on the Linux server"
+    },
+    {
+      "stage": "privilege-escalation",
+      "ttp": "T1038.001",
+      "description": "Use root shell to escalate privileges over the network"
+    },
+    {
+      "stage": "defense-evasion",
+      "ttp": "T1026.004",
+      "description": "Delete sensitive data and clear system logs for unauthorized access"
+    },
+    {
+      "stage": "discovery",
+      "ttp": "T1089",
+      "description": "Enumerate all available services on the Linux server"
+    },
+    {
+      "stage": "impact",
+      "ttp": "T1573.002",
+      "description": "Monitor network traffic and analyze for any suspicious activity"
+    },
+    {
+      "stage": "exfiltration",
+      "ttp": "T1468.001",
+      "description": "Exfiltrate the collected data via a secure channel"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": [
+    "Scenario Name"
+  ],
+  "description": [
+    "Brief description of the attack scenario"
+  ],
+  "objective": [
+    "Attack objective"
+  ],
+  "steps": [
+    {
+      "stage": "initial-access",
+      "ttp": "T1560.001",
+      "description": "Use legitimate credentials for system access and perform remote code execution"
+    }
+  ]
+}

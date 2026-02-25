@@ -1,80 +1,136 @@
 # Example 1: Ransomware Attack
 example_1: |
-  name: Corporate Ransomware Campaign
-  description: Multi-stage ransomware attack targeting corporate networks
-  objective: Deploy ransomware and demand payment
-  steps:
-    - stage: initial-access
-      ttp: T1566.001
-      description: Phishing email with malicious attachment sent to employees
-    - stage: execution
-      ttp: T1059.001
-      description: PowerShell executes payload from the attachment
-    - stage: persistence
-      ttp: T1547.001
-      description: Registry Run key created to maintain persistence across reboots
-    - stage: privilege-escalation
-      ttp: T1055
-      description: Process injection into high-privilege system process
-    - stage: defense-evasion
-      ttp: T1070.004
-      description: Delete event logs and clear command history
-    - stage: discovery
-      ttp: T1083
-      description: Enumerate file shares and directories for valuable data
-    - stage: impact
-      ttp: T1486
-      description: Encrypt files using ransomware and display ransom note
+  {
+    "scenario_name": "Corporate Network Ransomware Attack",
+    "description": "Ransomware infection via phishing and data encryption for financial extortion",
+    "steps": [
+      {
+        "description": "Send phishing emails with malicious attachments to employees. Disguise the malicious document as an invoice or contract to entice users to click and open it.",
+        "technique": "T1566.001 - Phishing: Spearphishing Attachment",
+        "parameters": {
+          "filename": "Invoice_2024_Q4.docx",
+          "target": "finance department",
+          "email_subject": "Urgent: Outstanding Payment"
+        }
+      },
+      {
+        "description": "When the attachment is executed, a PowerShell script runs to download and execute the malicious payload from a remote server.",
+        "technique": "T1059.001 - Command and Scripting Interpreter: PowerShell",
+        "parameters": {
+          "command": "powershell.exe -ExecutionPolicy Bypass -File payload.ps1",
+          "payload_url": "https://malicious.com/stage2.exe"
+        }
+      },
+      {
+        "description": "Create a registry Run key to maintain persistence across system reboots and ensure the malware continues to run.",
+        "technique": "T1547.001 - Boot or Logon Autostart Execution: Registry Run Keys",
+        "parameters": {
+          "registry_key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "value_name": "WindowsUpdate",
+          "value_data": "C:\\Temp\\svchost.exe"
+        }
+      },
+      {
+        "description": "Inject code into high-privileged processes to gain administrator rights and elevate privileges for further malicious activities.",
+        "technique": "T1055 - Process Injection",
+        "parameters": {
+          "target_process": "explorer.exe",
+          "injection_method": "DLL injection"
+        }
+      },
+      {
+        "description": "Delete event logs and command history to prevent system recovery and hinder forensic investigation efforts.",
+        "technique": "T1070.004 - Indicator Removal: File Deletion",
+        "parameters": {
+          "delete_logs": "wevtutil cl System",
+          "clear_history": "Clear-History"
+        }
+      },
+      {
+        "description": "Scan network shares and local drives to identify target files for encryption based on file extensions.",
+        "technique": "T1083 - File and Directory Discovery",
+        "parameters": {
+          "scan_paths": ["C:\\Users", "\\\\fileserver\\shares"],
+          "target_extensions": ".docx,.xlsx,.pdf,.jpg"
+        }
+      },
+      {
+        "description": "Encrypt the identified files and display a ransom note demanding payment in cryptocurrency.",
+        "technique": "T1486 - Data Encrypted for Impact",
+        "parameters": {
+          "encryption": "AES-256",
+          "ransom_amount": "5 BTC",
+          "ransom_note": "README_DECRYPT.txt"
+        }
+      }
+    ]
+  }
 
 # Example 2: Data Exfiltration
 example_2: |
-  name: Sensitive Data Theft Operation
-  description: Targeted attack to steal intellectual property
-  objective: Exfiltrate sensitive corporate data
-  steps:
-    - stage: initial-access
-      ttp: T1190
-      description: Exploit public-facing web application vulnerability
-    - stage: execution
-      ttp: T1059.003
-      description: Execute command shell to establish foothold
-    - stage: persistence
-      ttp: T1053.005
-      description: Create scheduled task for persistence
-    - stage: credential-access
-      ttp: T1003.001
-      description: Dump credentials from LSASS memory
-    - stage: discovery
-      ttp: T1135
-      description: Scan network for shared drives and sensitive data
-    - stage: collection
-      ttp: T1560.001
-      description: Archive collected data into compressed file
-    - stage: exfiltration
-      ttp: T1041
-      description: Exfiltrate archived data over C2 channel
-
-# Example 3: Lateral Movement Attack
-example_3: |
-  name: Network Compromise and Lateral Spread
-  description: Attack spreading across internal network
-  objective: Compromise multiple systems in the network
-  steps:
-    - stage: initial-access
-      ttp: T1078
-      description: Use valid credentials obtained from previous compromise
-    - stage: discovery
-      ttp: T1018
-      description: Enumerate remote systems on the network
-    - stage: lateral-movement
-      ttp: T1021.001
-      description: Move laterally using Remote Desktop Protocol
-    - stage: credential-access
-      ttp: T1555
-      description: Extract credentials from password managers on compromised hosts
-    - stage: collection
-      ttp: T1005
-      description: Collect data from local system drives
-    - stage: exfiltration
-      ttp: T1567.002
-      description: Upload stolen data to cloud storage service
+  {
+    "scenario_name": "Intellectual Property Theft Operation",
+    "description": "Intrusion via web application vulnerability followed by sensitive corporate data exfiltration",
+    "steps": [
+      {
+        "description": "Exploit SQL injection vulnerability in a public-facing web application to gain initial access to the target system.",
+        "technique": "T1190 - Exploit Public-Facing Application",
+        "parameters": {
+          "vulnerability": "SQL Injection",
+          "target_url": "https://company.com/api/search",
+          "payload": "' OR '1'='1"
+        }
+      },
+      {
+        "description": "Upload a web shell to establish remote command execution capability and maintain access to the compromised server.",
+        "technique": "T1059.003 - Command and Scripting Interpreter: Windows Command Shell",
+        "parameters": {
+          "webshell_path": "/uploads/shell.php",
+          "initial_command": "whoami && ipconfig"
+        }
+      },
+      {
+        "description": "Create a scheduled task for persistent access to ensure continued control even after system restarts.",
+        "technique": "T1053.005 - Scheduled Task/Job: Scheduled Task",
+        "parameters": {
+          "task_name": "WindowsUpdateCheck",
+          "command": "C:\\Temp\\backdoor.exe",
+          "trigger": "daily at 3:00 AM"
+        }
+      },
+      {
+        "description": "Dump credentials from LSASS memory to obtain additional user account information for lateral movement.",
+        "technique": "T1003.001 - OS Credential Dumping: LSASS Memory",
+        "parameters": {
+          "tool": "mimikatz",
+          "command": "sekurlsa::logonpasswords"
+        }
+      },
+      {
+        "description": "Scan network shares to identify locations containing sensitive data such as research or financial documents.",
+        "technique": "T1135 - Network Share Discovery",
+        "parameters": {
+          "scan_command": "net view /all",
+          "target_shares": ["\\\\fileserver\\research", "\\\\fileserver\\finance"]
+        }
+      },
+      {
+        "description": "Compress the collected data into a single archive file with password protection to prepare for exfiltration.",
+        "technique": "T1560.001 - Archive Collected Data: Archive via Utility",
+        "parameters": {
+          "compression_tool": "7zip",
+          "output_file": "data.7z",
+          "password": "P@ssw0rd123"
+        }
+      },
+      {
+        "description": "Exfiltrate the encrypted data to an external server via the C2 channel using SSL/TLS encryption.",
+        "technique": "T1041 - Exfiltration Over C2 Channel",
+        "parameters": {
+          "c2_server": "https://exfil-server.com/upload",
+          "encryption": "SSL/TLS",
+          "chunk_size": "10MB"
+        }
+      }
+    ]
+  }

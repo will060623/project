@@ -13,7 +13,7 @@ class TestYAMLParser:
 
     def test_parse_valid_yaml(self):
         """유효한 YAML 파싱 테스트"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = """
 name: Test Scenario
@@ -40,7 +40,7 @@ steps:
 
     def test_parse_yaml_with_markdown_block(self):
         """마크다운 코드 블록 내 YAML 파싱"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = """
 Here is the scenario:
@@ -65,7 +65,7 @@ Hope this helps!
 
     def test_parse_yaml_with_generic_code_block(self):
         """언어 지정 없는 코드 블록 파싱"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = """
 ```
@@ -85,7 +85,7 @@ steps:
 
     def test_parse_yaml_with_missing_fields(self):
         """필드가 누락된 YAML (기본값 사용)"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = """
 steps:
@@ -99,12 +99,12 @@ steps:
         # 기본값 확인
         assert scenario.name == "Generated Scenario"
         assert scenario.description == "LLM-generated attack scenario"
-        assert scenario.objective == ""
+        assert scenario.objective is None
         assert len(scenario.steps) == 1
 
     def test_parse_yaml_with_invalid_step(self):
         """잘못된 step이 있어도 유효한 step만 파싱"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = """
 steps:
@@ -126,7 +126,7 @@ steps:
 
     def test_parse_invalid_yaml_raises_error(self):
         """잘못된 YAML은 에러 발생"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = """
 name: Test
@@ -143,18 +143,18 @@ steps:
 
     def test_parse_non_dict_yaml_raises_error(self):
         """Dict가 아닌 YAML은 에러 발생"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = "- item1\n- item2\n- item3"  # List, not dict
 
         with pytest.raises(GenerationError) as exc_info:
             generator._parse_llm_response(response)
 
-        assert "Invalid YAML structure" in str(exc_info.value)
+        assert "Invalid structure" in str(exc_info.value)
 
     def test_parse_yaml_with_no_steps_raises_error(self):
         """Steps가 없으면 에러 발생"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = """
 name: No Steps Scenario
@@ -169,7 +169,7 @@ objective: Test
 
     def test_parse_yaml_with_empty_steps_raises_error(self):
         """빈 steps 배열은 에러 발생"""
-        generator = ScenarioGenerator(use_mock=True)
+        generator = ScenarioGenerator()
 
         response = """
 name: Empty Steps
