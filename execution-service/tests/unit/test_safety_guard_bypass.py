@@ -432,6 +432,33 @@ class TestShellInterpreterBypass:
         assert result.verdict == CommandVerdict.ALLOW
 
 
+# ── BUG#1-3: 변수 간접 실행 / 인코딩 파이프 우회 방지 ──
+
+
+class TestIndirectExecutionBypass:
+    """변수 간접 실행, base64|shell, here-string command substitution 우회 방지."""
+
+    def test_eval_variable_expansion_blocked(self, guard: SafetyGuard) -> None:
+        result = guard.check("cmd='rm -rf /'; eval $cmd")
+        assert result.verdict == CommandVerdict.BLOCK
+
+    def test_bash_c_variable_expansion_blocked(self, guard: SafetyGuard) -> None:
+        result = guard.check("payload='dd if=/dev/zero of=/dev/sda'; bash -c $payload")
+        assert result.verdict == CommandVerdict.BLOCK
+
+    def test_base64_decode_pipe_shell_blocked(self, guard: SafetyGuard) -> None:
+        result = guard.check("echo 'cm0gLXJmIC8=' | base64 -d | bash")
+        assert result.verdict == CommandVerdict.BLOCK
+
+    def test_here_string_command_substitution_blocked(self, guard: SafetyGuard) -> None:
+        result = guard.check("bash -c \"$(cat <<< 'rm -rf /')\"")
+        assert result.verdict == CommandVerdict.BLOCK
+
+    def test_base64_decode_without_shell_allowed(self, guard: SafetyGuard) -> None:
+        result = guard.check("echo 'aGVsbG8=' | base64 -d")
+        assert result.verdict == CommandVerdict.ALLOW
+
+
 # ── BUG#3-4: ANSI-C / locale quoting 우회 방지 ──
 
 

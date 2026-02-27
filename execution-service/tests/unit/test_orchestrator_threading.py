@@ -667,6 +667,44 @@ class TestExecutionsEviction:
         assert len(orch._executions) <= 5, \
             f"_executions가 {len(orch._executions)}개로 한계를 초과"
 
+    def test_completed_status_is_evictable(self) -> None:
+        """ExecutionStatus.COMPLETED도 eviction 대상이어야 한다."""
+        from datetime import datetime, timedelta, timezone
+
+        from orchestrator.execution_orchestrator import ExecutionOrchestrator
+        from shared.models import ExecutionResult
+
+        orch = ExecutionOrchestrator()
+        orch._MAX_STORED_EXECUTIONS = 2
+
+        now = datetime.now(timezone.utc)
+        orch._executions = {
+            "old-completed": ExecutionResult(
+                exec_id="old-completed",
+                scenario="Evict Completed",
+                status=ExecutionStatus.COMPLETED,
+                started_at=now - timedelta(seconds=30),
+            ),
+            "old-success": ExecutionResult(
+                exec_id="old-success",
+                scenario="Evict Success",
+                status=ExecutionStatus.SUCCESS,
+                started_at=now - timedelta(seconds=20),
+            ),
+            "still-running": ExecutionResult(
+                exec_id="still-running",
+                scenario="Running",
+                status=ExecutionStatus.RUNNING,
+                started_at=now - timedelta(seconds=10),
+            ),
+        }
+
+        orch._evict_old_executions()
+
+        assert len(orch._executions) == 2
+        assert "old-completed" not in orch._executions
+        assert "still-running" in orch._executions
+
 
 # ── BUG#15: 완료된 실행 취소 거부 테스트 ──
 
@@ -1289,3 +1327,96 @@ class TestVMConcurrency:
 
         assert orch._active_vm_executions == 0
         assert call_sequence == ["cmd-0", "cmd-1"]
+
+    @patch("orchestrator.execution_orchestrator.VMExecutor")
+    @patch("orchestrator.execution_orchestrator.DockerExecutor")
+    def test_concurrent_vm_steps_are_serialized(
+        self, MockDockerExecutor, MockVMExecutor
+    ) -> None:
+        """동시 VM 실행에서도 execute_step은 직렬화되어야 한다."""
+        from orchestrator.execution_orchestrator import ExecutionOrchestrator
+
+        mock_vm = MockVMExecutor.return_value
+        mock_vm.is_environment_running.return_value = True
+        mock_vm.start_environment.return_value = None
+        mock_vm.stop_environment.return_value = None
+
+        state_lock = threading.Lock()
+        first_entered = threading.Event()
+        release_first = threading.Event()
+        call_count = 0
+        in_progress = False
+        concurrent_detected = False
+
+        def guarded_execute_step(step, timeout=60):
+            nonlocal call_count, in_progress, concurrent_detected
+            with state_lock:
+                call_count += 1
+                current_call = call_count
+                if in_progress:
+                    concurrent_detected = True
+                in_progress = True
+
+            if current_call == 1:
+                first_entered.set()
+                release_first.wait(timeout=3)
+
+            time.sleep(0.02)
+            with state_lock:
+                in_progress = False
+
+            return StepResult(
+                technique=step.technique,
+                command=step.command,
+                execution_mode=ExecutionMode.VM,
+                status=ExecutionStatus.SUCCESS,
+                output=f"ok-{step.command}",
+            )
+
+        mock_vm.execute_step.side_effect = guarded_execute_step
+
+        orch = ExecutionOrchestrator()
+        orch._docker_executor = MockDockerExecutor.return_value
+        orch._vm_executor = mock_vm
+
+        def make_request(cmd: str) -> ExecuteRequest:
+            return ExecuteRequest(
+                playbook=Playbook(
+                    scenario=f"VM Parallel {cmd}",
+                    tests=[
+                        TestStep(
+                            technique="T1068",
+                            command=cmd,
+                            target="victim",
+                            execution_mode=ExecutionMode.VM,
+                        )
+                    ],
+                ),
+                options=ExecutionOptions(cleanup=False),
+            )
+
+        results = []
+        errors = []
+
+        def run(req: ExecuteRequest):
+            try:
+                results.append(orch.execute(req))
+            except Exception as e:
+                errors.append(e)
+
+        t1 = threading.Thread(target=run, args=(make_request("vm-cmd-1"),))
+        t2 = threading.Thread(target=run, args=(make_request("vm-cmd-2"),))
+
+        t1.start()
+        assert first_entered.wait(timeout=3), "첫 번째 VM step이 시작되지 않음"
+
+        t2.start()
+        time.sleep(0.05)
+        release_first.set()
+
+        t1.join(timeout=10)
+        t2.join(timeout=10)
+
+        assert len(errors) == 0
+        assert len(results) == 2
+        assert concurrent_detected is False

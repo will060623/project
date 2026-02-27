@@ -1,0 +1,26 @@
+scenario: "VM Kernel Rootkit Simulation (T1014)"
+
+tests:
+  # Step 1: 커널 모듈 삽입
+  - technique: T1014
+    command: "sudo insmod /opt/modules/hello.ko && lsmod | grep '^hello\\b'"
+    executor: bash
+    target: victim
+    execution_mode: vm
+    expected_output: "^hello\\s+\\d+\\s+\\d+"
+
+  # Step 2: 커널 로그 시그니처 확인
+  - technique: T1014
+    command: "sudo dmesg | tail -n 200 | grep 'simulated rootkit install' | tail -n 1"
+    executor: bash
+    target: victim
+    execution_mode: vm
+    expected_output: "simulated rootkit install"
+
+  # Step 3: 흔적 정리 (모듈 제거)
+  - technique: T1014
+    command: "sudo rmmod hello && ! lsmod | grep -q '^hello\\b' && echo 'MODULE_REMOVED'"
+    executor: bash
+    target: victim
+    execution_mode: vm
+    expected_output: "MODULE_REMOVED"

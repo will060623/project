@@ -56,12 +56,37 @@ testpaths = [
 python_files = "test_*.py"
 python_classes = "Test*"
 python_functions = "test_*"
-addopts = "-v --tb=short"
+addopts = "-v --tb=short -p no:rerunfailures -p no:pytest_rerunfailures"
 asyncio_mode = "auto"
+timeout = 120
+timeout_method = "thread"
+markers = [
+    "integration: Docker/QEMU 실제 환경 통합 테스트",
+]
 
 # ── Mypy (선택, 점진적 도입) ───────────────────────────────────────────────
 [tool.mypy]
 python_version = "3.10"
+files = ["core-service/src", "execution-service/src", "shared"]
+exclude = "(^|/)data/|(^|/)tests/|__pycache__"
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true
+show_error_codes = true
+pretty = true
+
+# ── Pyright (빠른 타입 검사) ────────────────────────────────────────────────
+[tool.pyright]
+pythonVersion = "3.10"
+typeCheckingMode = "basic"
+include = ["core-service/src", "execution-service/src", "shared"]
+exclude = [
+    "**/__pycache__",
+    "**/.pytest_cache",
+    "**/.mypy_cache",
+    "**/.ruff_cache",
+    "**/data",
+    "**/tests",
+]
+reportMissingImports = "warning"
+reportMissingTypeStubs = "none"

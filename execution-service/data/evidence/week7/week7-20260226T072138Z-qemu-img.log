@@ -1,0 +1,1 @@
+Formatting '/home/v4nity/attack-simulator/execution-service/vm/overlays/overlay-week7-20260226T072138Z.qcow2', fmt=qcow2 cluster_size=65536 extended_l2=off compression_type=zlib size=10737418240 backing_file=/home/v4nity/attack-simulator/execution-service/vm/victim-golden.qcow2 backing_fmt=qcow2 lazy_refcounts=off refcount_bits=16

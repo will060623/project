@@ -220,21 +220,25 @@ kexec
 /dev/mem, /dev/kmem
 ```
 
-## 개발 순서 (우선순위)
+## 개발 Phase (통합 체계)
 
-현재 Phase 3 (9-12주차) 단계에 해당:
+> 상세 로드맵: `progress/execution-service-roadmap.md`
 
-### ✅ 완료
+| Phase | 내용 | Week | 상태 |
+|-------|------|------|------|
+| Phase 1 | 품질 마무리 + 결과 영속화 | 4 | ✅ DONE |
+| Phase 2 | VM Executor (QEMU/KVM) | 5-7 | 🔧 진행 중 |
+| Phase 3 | Core Service 통합 | 8-9 | 🔲 |
+| Phase 4 | Dashboard | 10-12 | 🔲 |
+| Phase 5 | 통합 + 데모 + 보고서 | 13-16 | 🔲 |
+
+### ✅ Phase 1 이전 완료 (기반 구축)
 1. Docker 실행 환경 (attacker/victim 컨테이너, 격리 네트워크)
-
-### 🔲 다음 작업 (순서대로)
-2. Docker 환경 검증 — `docker-compose build && up` 테스트, `test_environment.sh` 실행
-3. Execution Service API 스켈레톤 — FastAPI 서버 기본 구조
-4. Docker Executor — Python Docker SDK로 컨테이너 프로그래밍 제어
-5. Safety Guard — 위험 명령 차단 로직
-6. Orchestrator — Docker/VM 자동 선택 + 실행 흐름 관리
-7. VM Executor — Vagrant 연동 (Docker 완성 후)
-8. 통합 테스트
+2. Docker Executor — Python Docker SDK 컨테이너 제어
+3. Safety Guard — 위험 명령 차단 로직
+4. Orchestrator — Docker/VM 자동 선택 + 실행 흐름 관리
+5. Execution Service API — FastAPI 9개 엔드포인트
+6. 템플릿 변수 시스템 + 출력 검증
 
 ## 코딩 컨벤션
 

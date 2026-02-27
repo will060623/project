@@ -1,5 +1,7 @@
 # LLM 기반 공격 재연 시뮬레이터 구현 계획
 
+> **Superseded (2026-02-26):** 이 계획의 Phase 1-9는 `progress/execution-service-roadmap.md`의 Phase 1~5 통합 체계로 대체되었다. Execution Service 관련 Phase 판단 시 로드맵을 참조할 것.
+
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
 **Goal:** 하이브리드 아키텍처 기반 공격 시뮬레이터 구축 - Core Service (ATT&CK 수집/시나리오 생성/변환), Execution Service (Docker+VM 혼합 실행), Dashboard (시각화)

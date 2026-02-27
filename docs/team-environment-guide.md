@@ -35,7 +35,7 @@
   Execution Service (FastAPI, :5001) — 최동진
   ├── Orchestrator — Docker/VM 자동 선택 + 실행 흐름 관리
   ├── Docker Executor — 컨테이너 기반 공격 실행
-  ├── VM Executor — QEMU/KVM 기반 실행 (Phase B)
+  ├── VM Executor — QEMU/KVM 기반 실행 (Phase 2)
   └── Safety Guard — 위험 명령 차단
        ↓
   Dashboard (Flask, :8080) — 공동
@@ -45,7 +45,7 @@
 
 | 서비스 | 담당 | 상태 | 비고 |
 |--------|------|------|------|
-| Execution Service | 최동진 | **Phase A 완료** | Docker Executor, Safety Guard, Orchestrator, API 서버 동작 중 |
+| Execution Service | 최동진 | **Phase 1 완료** | Docker Executor, Safety Guard, Orchestrator, API 서버 동작 중 |
 | Core Service — Collector | 김가경 | 개발 중 | ATT&CK 파서 |
 | Core Service — Generator | 김가경 | 개발 중 | LLM 연동 |
 | Core Service — Converter | 김민석 | 계획 중 | DSL/Playbook 변환 |

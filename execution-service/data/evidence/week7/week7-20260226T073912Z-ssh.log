@@ -1,0 +1,17 @@
+ssh: connect to host 127.0.0.1 port 2222: Connection refused
+Connection timed out during banner exchange
+Connection to 127.0.0.1 port 2222 timed out
+Connection timed out during banner exchange
+Connection to 127.0.0.1 port 2222 timed out
+Warning: Permanently added '[127.0.0.1]:2222' (ED25519) to the list of known hosts.
+SSH_READY
+[insmod]
+Warning: Permanently added '[127.0.0.1]:2222' (ED25519) to the list of known hosts.
+hello                  16384  0
+rc=0
+[dmesg]
+Warning: Permanently added '[127.0.0.1]:2222' (ED25519) to the list of known hosts.
+dmesg: read kernel buffer failed: Operation not permitted
+rc=0
+Warning: Permanently added '[127.0.0.1]:2222' (ED25519) to the list of known hosts.
+Warning: Permanently added '[127.0.0.1]:2222' (ED25519) to the list of known hosts.

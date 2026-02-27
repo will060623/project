@@ -1,0 +1,113 @@
+"""Dashboard <-> Execution Service API client."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import requests
+
+
+@dataclass
+class ApiClientError(Exception):
+    """API 호출 실패를 래핑한다."""
+
+    message: str
+    status_code: int | None = None
+    payload: Any | None = None
+
+    def __str__(self) -> str:
+        return self.message
+
+
+class ExecutionApiClient:
+    """Execution Service API 클라이언트."""
+
+    def __init__(self, base_url: str, timeout: float = 10.0) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self.session = requests.Session()
+
+    def _url(self, path: str) -> str:
+        return f"{self.base_url}{path}"
+
+    def _request(self, method: str, path: str, **kwargs: Any) -> Any:
+        kwargs.setdefault("timeout", self.timeout)
+        try:
+            response = self.session.request(method, self._url(path), **kwargs)
+        except requests.RequestException as exc:
+            raise ApiClientError(f"Execution API 연결 실패: {exc}") from exc
+
+        if response.status_code >= 400:
+            payload: Any
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = response.text
+            message = payload.get("detail") if isinstance(payload, dict) else str(payload)
+            raise ApiClientError(
+                message=message or "Execution API 요청 실패",
+                status_code=response.status_code,
+                payload=payload,
+            )
+
+        if not response.content:
+            return {}
+        try:
+            return response.json()
+        except ValueError:
+            return response.text
+
+    def health(self) -> dict[str, Any]:
+        return self._request("GET", "/health")
+
+    def list_executions(
+        self,
+        *,
+        status: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        params = {"offset": offset, "limit": limit}
+        if status:
+            params["status"] = status
+        return self._request("GET", "/api/executions", params=params)
+
+    def get_execution(self, exec_id: str) -> dict[str, Any]:
+        return self._request("GET", f"/api/status/{exec_id}")
+
+    def list_playbooks(self) -> dict[str, Any]:
+        return self._request("GET", "/api/playbooks")
+
+    def execute_playbook(
+        self,
+        filename: str,
+        *,
+        timeout: int = 300,
+        cleanup: bool = True,
+    ) -> dict[str, Any]:
+        payload = {"options": {"timeout": timeout, "cleanup": cleanup}}
+        return self._request(
+            "POST",
+            f"/api/playbooks/{filename}/execute",
+            json=payload,
+            timeout=max(float(timeout) + 15.0, self.timeout),
+        )
+
+    def stream_logs(self, exec_id: str) -> requests.Response:
+        try:
+            response = self.session.get(
+                self._url(f"/api/logs/{exec_id}/stream"),
+                timeout=(5, None),
+                stream=True,
+            )
+        except requests.RequestException as exc:
+            raise ApiClientError(f"SSE 연결 실패: {exc}") from exc
+
+        if response.status_code >= 400:
+            raise ApiClientError(
+                message=f"SSE 연결 실패 (status={response.status_code})",
+                status_code=response.status_code,
+                payload=response.text,
+            )
+        return response

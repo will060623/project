@@ -17,6 +17,7 @@ RESET := \033[0m
 PYTHON      := python3
 PIP         := pip3
 DOCKER_COMP := docker compose
+PRE_COMMIT_HOME := $(CURDIR)/.cache/pre-commit
 
 # ============================================================================
 # 초기 설정
@@ -25,25 +26,25 @@ DOCKER_COMP := docker compose
 .PHONY: setup
 setup: ## 프로젝트 초기 설정 (최초 1회 실행)
 	@echo "$(CYAN)>>> Python 의존성 설치$(RESET)"
-	$(PIP) install ruff pre-commit pytest pytest-asyncio pytest-cov
+	$(PIP) install -r requirements-dev.txt
 	$(PIP) install -r execution-service/requirements.txt
 	$(PIP) install -r core-service/requirements.txt
 	$(PIP) install -r dashboard/requirements.txt
 	@echo "$(CYAN)>>> pre-commit 훅 설치$(RESET)"
-	pre-commit install
+	PRE_COMMIT_HOME=$(PRE_COMMIT_HOME) pre-commit install
 	@echo "$(GREEN)>>> 초기 설정 완료!$(RESET)"
 
 .PHONY: setup-core
 setup-core: ## Core Service만 설치 (A, B 팀원용)
-	$(PIP) install ruff pre-commit pytest pytest-cov
+	$(PIP) install -r requirements-dev.txt
 	$(PIP) install -r core-service/requirements.txt
-	pre-commit install
+	PRE_COMMIT_HOME=$(PRE_COMMIT_HOME) pre-commit install
 
 .PHONY: setup-exec
 setup-exec: ## Execution Service만 설치 (C 팀원용)
-	$(PIP) install ruff pre-commit pytest pytest-asyncio pytest-cov
+	$(PIP) install -r requirements-dev.txt
 	$(PIP) install -r execution-service/requirements.txt
-	pre-commit install
+	PRE_COMMIT_HOME=$(PRE_COMMIT_HOME) pre-commit install
 
 # ============================================================================
 # 코드 품질
@@ -82,9 +83,26 @@ test-exec: ## Execution Service 테스트만
 test-unit: ## 유닛 테스트만
 	$(PYTHON) -m pytest core-service/tests/unit/ execution-service/tests/unit/ -v
 
+.PHONY: test-unit-fast
+test-unit-fast: ## 유닛 테스트 병렬 실행 (xdist)
+	$(PYTHON) -m pytest core-service/tests/unit/ execution-service/tests/unit/ -v -n auto --dist worksteal
+
+.PHONY: test-rerun
+test-rerun: ## 실패 테스트 1회 자동 재시도 (rerunfailures)
+	$(PYTHON) -m pytest -o addopts="-v --tb=short -p rerunfailures" --reruns 1 --reruns-delay 1
+
 .PHONY: test-cov
 test-cov: ## 커버리지 포함 테스트
 	$(PYTHON) -m pytest --cov=core-service/src --cov=execution-service/src --cov-report=term-missing
+
+.PHONY: typecheck
+typecheck: ## 정적 타입 검사 (mypy + pyright)
+	mypy --config-file pyproject.toml
+	pyright
+
+.PHONY: secrets-scan
+secrets-scan: ## 시크릿 탐지 (detect-secrets pre-commit hook)
+	PRE_COMMIT_HOME=$(PRE_COMMIT_HOME) pre-commit run detect-secrets --all-files
 
 # ============================================================================
 # Docker (Execution Service 공격 환경)
@@ -116,7 +134,23 @@ docker-logs: ## Docker 컨테이너 로그 확인
 
 .PHONY: run-exec
 run-exec: ## Execution Service 실행 (포트 5001)
-	cd execution-service && uvicorn src.api.server:app --host 0.0.0.0 --port 5001 --reload
+	cd execution-service && $(PYTHON) -m uvicorn src.api.server:app --host 0.0.0.0 --port 5001 --reload
+
+.PHONY: openapi-exec
+openapi-exec: ## Execution Service OpenAPI JSON 내보내기
+	cd execution-service && $(PYTHON) scripts/export_openapi.py
+
+.PHONY: vm-readiness
+vm-readiness: ## Week 7 VM 준비 상태 점검
+	cd execution-service && bash scripts/check_vm_week7_readiness.sh
+
+.PHONY: vm-evidence
+vm-evidence: ## Week 7 VM 실환경 증적 수집 (boot/ssh/insmod)
+	cd execution-service && bash scripts/collect_vm_week7_evidence.sh
+
+.PHONY: vm-playbook-evidence
+vm-playbook-evidence: ## Week 7 VM 전용 Playbook(T1014) 실행 증적 수집
+	cd execution-service && bash scripts/collect_t1014_playbook_evidence.sh
 
 .PHONY: run-core
 run-core: ## Core Service 실행 (포트 5000) — TODO: Core 팀이 구현
@@ -124,8 +158,8 @@ run-core: ## Core Service 실행 (포트 5000) — TODO: Core 팀이 구현
 	@echo "예: cd core-service && flask run --port 5000"
 
 .PHONY: run-dashboard
-run-dashboard: ## Dashboard 실행 (포트 8080) — TODO: 공동 구현
-	@echo "Dashboard 실행 명령어를 여기에 추가해주세요"
+run-dashboard: ## Dashboard 실행 (포트 8080)
+	cd dashboard && $(PYTHON) -m flask --app app run --host 0.0.0.0 --port 8080
 
 # ============================================================================
 # Git

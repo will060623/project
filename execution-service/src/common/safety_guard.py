@@ -42,6 +42,20 @@ _CMD_SPLIT_RE = re.compile(r"\s*(?:;|&&|&|\|\||[|\n])\s*")
 # 백틱 서브쉘 추출: `...`
 _BACKTICK_RE = re.compile(r"`([^`]+)`")
 
+# 인코딩/간접 실행 기반 우회 패턴
+_BASE64_TO_SHELL_RE = re.compile(
+    r"\bbase64\b(?=[^\n|]*(?:-d|--decode))[^\n|]*(?:\||\n)\s*(?:bash|sh|zsh|dash)\b",
+    re.IGNORECASE,
+)
+_EVAL_VAR_INDIRECT_RE = re.compile(
+    r"\beval\s+\$[{(]?[A-Za-z_][A-Za-z0-9_]*",
+    re.IGNORECASE,
+)
+_SHELL_C_VAR_INDIRECT_RE = re.compile(
+    r"\b(?:bash|sh|zsh|dash)\s+-c\s+\$[{(]?[A-Za-z_][A-Za-z0-9_]*",
+    re.IGNORECASE,
+)
+
 
 def _extract_subshell_contents(text: str) -> list[str]:
     """$(...) 및 `...` 서브쉘 내용을 재귀적으로 추출한다 (중첩 지원)."""
@@ -209,6 +223,12 @@ def _resolve_simple_subshells(segment: str) -> str:
     # `printf [FMT] CMD`
     result = re.sub(
         r"""`\s*printf\s+(?:-\S+\s+)*(?:['"][^'"]*['"]\s+)?['"]?([^\s'"`]+)['"]?\s*`""",
+        r"\1",
+        result,
+    )
+    # $(cat <<< 'CMD') / $(cat <<< "CMD")
+    result = re.sub(
+        r"""\$\(\s*cat\s+<<<\s*['"]([^'"]+)['"]\s*\)""",
         r"\1",
         result,
     )
@@ -938,7 +958,8 @@ class SafetyGuard:
                     result = self._check_segment(sub)
                     if result is not None:
                         return result
-                return None
+                # 파이프/체인 전체 문맥(예: base64 -d | bash) 기반 패턴 검사를 위해
+                # 개별 세그먼트 검사 후에도 현재 세그먼트 검사를 계속한다.
             # 단일 디코딩 세그먼트: 디코딩된 서브쉘, 함수 정의 등을 재귀적으로 검사
             if pre_stripped.strip():
                 result = self._check_segment(pre_stripped.strip())
@@ -966,6 +987,27 @@ class SafetyGuard:
             if result is not None:
                 return result
 
+        normalized = _normalize_path(segment)
+        stripped = _strip_quotes_and_escapes(normalized)
+
+        # 인코딩된 payload를 디코딩 후 쉘로 파이프하는 패턴 차단
+        if _BASE64_TO_SHELL_RE.search(stripped):
+            return SafetyResult(
+                verdict=CommandVerdict.BLOCK,
+                reason="차단된 명령어: base64 decode 후 shell 파이프 실행",
+                matched_pattern="base64_pipe_shell",
+            )
+
+        # eval/bash -c 변수 간접 실행은 정적 검증이 어려워 차단
+        if _EVAL_VAR_INDIRECT_RE.search(stripped) or _SHELL_C_VAR_INDIRECT_RE.search(
+            stripped
+        ):
+            return SafetyResult(
+                verdict=CommandVerdict.BLOCK,
+                reason="차단된 명령어: 변수 기반 간접 실행(eval/bash -c) — 검증 불가",
+                matched_pattern="indirect_shell_var",
+            )
+
         # rm 위험 검사
         reason = _check_rm_danger(segment)
         if reason:
@@ -976,8 +1018,6 @@ class SafetyGuard:
             )
 
         # mkfs 검사 (mkfs, mkfs.ext4, /sbin/mkfs 등)
-        normalized = _normalize_path(segment)
-        stripped = _strip_quotes_and_escapes(normalized)
         cmd_name = _get_command_name(stripped)
         if _cmd_name_matches(cmd_name, "mkfs") or _cmd_name_matches(cmd_name, "mke2fs"):
             return SafetyResult(

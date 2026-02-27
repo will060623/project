@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Overview - Attack Simulator{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">Execution Service Baseline</p>
+  <h1>실행 서비스 상태 요약</h1>
+  <p class="sub">API 기준선과 최근 실행 이력을 한 화면에서 확인합니다.</p>
+</section>
+
+<section class="grid two">
+  <article class="card">
+    <h2>Health</h2>
+    {% if error %}
+      <p class="text-error">{{ error }}</p>
+    {% elif health %}
+      <div class="metric-row">
+        <span class="metric-label">Status</span>
+        <span class="badge success">{{ health.status }}</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-label">Service</span>
+        <span>{{ health.service }}</span>
+      </div>
+      <div class="metric-row">
+        <span class="metric-label">Timestamp</span>
+        <span class="mono">{{ health.timestamp }}</span>
+      </div>
+    {% else %}
+      <p>데이터가 없습니다.</p>
+    {% endif %}
+  </article>
+
+  <article class="card">
+    <h2>Recent Executions</h2>
+    <div class="metric-row">
+      <span class="metric-label">Total</span>
+      <strong>{{ recent.total }}</strong>
+    </div>
+    <ul class="simple-list">
+      {% for item in recent.items %}
+        <li>
+          <a href="{{ url_for('execution_detail', exec_id=item.exec_id) }}">{{ item.exec_id }}</a>
+          <span class="badge {{ item.status }}">{{ item.status }}</span>
+        </li>
+      {% else %}
+        <li>최근 실행이 없습니다.</li>
+      {% endfor %}
+    </ul>
+    <a class="btn ghost" href="{{ url_for('executions') }}">전체 보기</a>
+  </article>
+</section>
+
+<section class="card">
+  <h2>Endpoint</h2>
+  <p>Execution API: <code class="mono">{{ api_base }}</code></p>
+</section>
+{% endblock %}

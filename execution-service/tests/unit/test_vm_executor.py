@@ -119,6 +119,19 @@ class TestVMPool:
             with pytest.raises(VMError, match="qemu-img 바이너리를 찾을 수 없음"):
                 pool.create_overlay("test-004")
 
+    def test_create_overlay_invalid_exec_id_rejected(self, tmp_path: Path) -> None:
+        """exec_id에 경로 탐색 문자가 있으면 즉시 거부해야 한다."""
+        from vm_executor.vm_pool import VMPool
+
+        golden = tmp_path / "victim-golden.qcow2"
+        golden.write_bytes(b"QCOW2_HEADER")
+        pool = VMPool(vm_dir=tmp_path)
+
+        with patch("vm_executor.vm_pool.subprocess.run") as mock_run:
+            with pytest.raises(VMError, match="잘못된 exec_id 형식"):
+                pool.create_overlay("../escape")
+            mock_run.assert_not_called()
+
     def test_remove_overlay(self, tmp_path: Path) -> None:
         """overlay 파일 삭제."""
         from vm_executor.vm_pool import VMPool
@@ -235,6 +248,32 @@ class TestVMExecutor:
         executor = VMExecutor(vm_pool=MockPool.return_value)
         assert executor.is_available is False
 
+    @patch("vm_executor.vm_executor.time.sleep", return_value=None)
+    @patch("vm_executor.vm_executor.subprocess.Popen")
+    @patch("vm_executor.vm_executor.VMPool")
+    def test_start_qemu_uses_restricted_user_network(
+        self, MockPool: MagicMock, mock_popen: MagicMock, _mock_sleep: MagicMock, tmp_path: Path
+    ) -> None:
+        """QEMU user networking은 restrict=on으로 외부 egress를 차단해야 한다."""
+        from vm_executor.vm_executor import VMExecutor
+
+        mock_process = MagicMock()
+        mock_process.poll.return_value = None
+        mock_popen.return_value = mock_process
+
+        executor = VMExecutor(vm_pool=MockPool.return_value, ssh_port=22022)
+        executor._start_qemu(tmp_path / "overlay.qcow2")
+
+        cmd = mock_popen.call_args[0][0]
+        kwargs = mock_popen.call_args.kwargs
+        assert "-netdev" in cmd
+        netdev = cmd[cmd.index("-netdev") + 1]
+        assert "user,id=net0" in netdev
+        assert "restrict=on" in netdev
+        assert "hostfwd=tcp::22022-:22" in netdev
+        assert kwargs["start_new_session"] is True
+        assert "preexec_fn" not in kwargs
+
     @patch("vm_executor.vm_executor.VMExecutor._wait_for_ssh")
     @patch("vm_executor.vm_executor.VMExecutor._start_qemu")
     def test_start_environment_success(
@@ -254,6 +293,55 @@ class TestVMExecutor:
         mock_pool.create_overlay.assert_called_once_with("test-001")
         mock_start_qemu.assert_called_once()
         mock_wait_ssh.assert_called_once()
+
+    @patch("vm_executor.vm_executor.VMExecutor._wait_for_ssh")
+    @patch("vm_executor.vm_executor.VMExecutor._start_qemu")
+    def test_start_environment_retries_when_hostfwd_conflicts(
+        self, mock_start_qemu: MagicMock, mock_wait_ssh: MagicMock, tmp_path: Path
+    ) -> None:
+        """hostfwd 포트 충돌 시 다음 포트로 재시도해야 한다."""
+        from vm_executor.vm_executor import VMExecutor
+        from vm_executor.vm_pool import VMPool
+
+        mock_pool = MagicMock(spec=VMPool)
+        mock_pool.create_overlay.return_value = tmp_path / "overlay.qcow2"
+
+        mock_start_qemu.side_effect = [
+            VMError(
+                "Could not set up host forwarding rule 'tcp::22022-:22': "
+                "Address already in use"
+            ),
+            MagicMock(),
+        ]
+
+        executor = VMExecutor(vm_pool=mock_pool, ssh_port=22022)
+        executor.start_environment(exec_id="retry-001")
+
+        assert mock_start_qemu.call_count == 2
+        assert executor._ssh_port == 22023
+        mock_wait_ssh.assert_called_once()
+        mock_pool.remove_overlay.assert_not_called()
+
+    @patch("vm_executor.vm_executor.VMExecutor._start_qemu")
+    def test_start_environment_does_not_retry_on_non_port_error(
+        self, mock_start_qemu: MagicMock, tmp_path: Path
+    ) -> None:
+        """hostfwd 문구가 있어도 KVM 권한 오류면 포트 재시도하지 않아야 한다."""
+        from vm_executor.vm_executor import VMExecutor
+        from vm_executor.vm_pool import VMPool
+
+        mock_pool = MagicMock(spec=VMPool)
+        mock_pool.create_overlay.return_value = tmp_path / "overlay.qcow2"
+        mock_start_qemu.side_effect = VMError(
+            "QEMU 즉시 종료: failed to initialize kvm: Permission denied; "
+            "Could not set up host forwarding rule 'tcp::22022-:22'"
+        )
+
+        executor = VMExecutor(vm_pool=mock_pool, ssh_port=22022)
+        with pytest.raises(VMError):
+            executor.start_environment(exec_id="non-port-001")
+
+        assert mock_start_qemu.call_count == 1
 
     @patch("vm_executor.vm_executor.VMExecutor._start_qemu")
     def test_start_environment_qemu_fails(
@@ -292,6 +380,84 @@ class TestVMExecutor:
         executor = VMExecutor(vm_pool=mock_pool)
         with pytest.raises(VMBootTimeout):
             executor.start_environment(exec_id="timeout-001")
+
+    def test_iter_ssh_ports_uses_retry_window(self) -> None:
+        """SSH 포트 후보는 base부터 연속 포트로 생성되어야 한다."""
+        from vm_executor.vm_executor import VMExecutor
+        from vm_executor.vm_pool import VMPool
+
+        mock_pool = MagicMock(spec=VMPool)
+        executor = VMExecutor(vm_pool=mock_pool, ssh_port=22022)
+        ports = executor._iter_ssh_ports()
+
+        assert ports[0] == 22022
+        assert ports[1] == 22023
+        assert len(ports) >= 2
+
+    def test_is_port_forward_conflict_detection(self) -> None:
+        """QEMU hostfwd 충돌 문자열을 정확히 감지해야 한다."""
+        from vm_executor.vm_executor import VMExecutor
+
+        assert VMExecutor._is_port_forward_conflict(
+            "Could not set up host forwarding rule 'tcp::2222-:22': Address already in use"
+        )
+        assert VMExecutor._is_port_forward_conflict(
+            "failed to find an available port"
+        )
+        assert not VMExecutor._is_port_forward_conflict(
+            "Could not set up host forwarding rule 'tcp::2222-:22'"
+        )
+        assert not VMExecutor._is_port_forward_conflict(
+            "Could not set up host forwarding rule 'tcp::2222-:22': Permission denied"
+        )
+        assert not VMExecutor._is_port_forward_conflict(
+            "failed to initialize kvm: Permission denied"
+        )
+
+    @patch("vm_executor.vm_executor.VMExecutor._run_kvm_smoke_test")
+    @patch("vm_executor.vm_executor.os.access", return_value=True)
+    @patch("vm_executor.vm_executor.Path.exists", return_value=True)
+    def test_collect_readiness_issues_reports_smoke_failure(
+        self,
+        _mock_exists: MagicMock,
+        _mock_access: MagicMock,
+        mock_smoke: MagicMock,
+    ) -> None:
+        """기본 전제 충족 상태에서 스모크 실패 메시지를 반환해야 한다."""
+        from vm_executor.vm_executor import VMExecutor
+        from vm_executor.vm_pool import VMPool
+
+        mock_pool = MagicMock(spec=VMPool)
+        mock_pool.is_qemu_available.return_value = True
+        mock_pool.is_golden_image_ready.return_value = True
+        mock_smoke.return_value = "KVM 스모크 테스트 실패: Permission denied"
+
+        executor = VMExecutor(vm_pool=mock_pool)
+        issues = executor.collect_readiness_issues()
+
+        assert issues == ["KVM 스모크 테스트 실패: Permission denied"]
+        mock_smoke.assert_called_once()
+
+    @patch("vm_executor.vm_executor.VMExecutor._run_kvm_smoke_test")
+    @patch("vm_executor.vm_executor.Path.exists", return_value=False)
+    def test_collect_readiness_issues_skips_smoke_when_kvm_missing(
+        self,
+        _mock_exists: MagicMock,
+        mock_smoke: MagicMock,
+    ) -> None:
+        """기본 전제가 깨지면 스모크 테스트는 실행하지 않는다."""
+        from vm_executor.vm_executor import VMExecutor
+        from vm_executor.vm_pool import VMPool
+
+        mock_pool = MagicMock(spec=VMPool)
+        mock_pool.is_qemu_available.return_value = True
+        mock_pool.is_golden_image_ready.return_value = True
+
+        executor = VMExecutor(vm_pool=mock_pool)
+        issues = executor.collect_readiness_issues()
+
+        assert "/dev/kvm 장치를 찾을 수 없음" in issues
+        mock_smoke.assert_not_called()
 
     def test_stop_environment_no_process(self) -> None:
         """프로세스 없이 stop 호출 시 에러 없음."""

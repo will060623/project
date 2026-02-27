@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ── 공통 Enum ──
@@ -98,6 +98,20 @@ class Playbook(BaseModel):
         description="Playbook 레벨 템플릿 변수 (기본 환경 변수를 덮어씀)",
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_fields(cls, data: Any) -> Any:
+        """Core 쪽 legacy 필드명(scenario_name/steps)을 호환한다."""
+        if not isinstance(data, dict):
+            return data
+
+        normalized = dict(data)
+        if "scenario" not in normalized and "scenario_name" in normalized:
+            normalized["scenario"] = normalized["scenario_name"]
+        if "tests" not in normalized and "steps" in normalized:
+            normalized["tests"] = normalized["steps"]
+        return normalized
+
 
 class ExecutionOptions(BaseModel):
     """실행 옵션."""
@@ -113,6 +127,61 @@ class ExecuteRequest(BaseModel):
         default_factory=dict,
         description="요청 레벨 템플릿 변수 (Playbook 변수보다 우선)",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_request_fields(cls, data: Any) -> Any:
+        """Legacy 요청 필드(timeout/cleanup/execution_mode)를 현재 스키마로 정규화."""
+        if not isinstance(data, dict):
+            return data
+
+        normalized = dict(data)
+        options = dict(normalized.get("options") or {})
+
+        # legacy 루트 옵션 호환
+        if "timeout" in normalized and "timeout" not in options:
+            options["timeout"] = normalized["timeout"]
+        if "cleanup" in normalized and "cleanup" not in options:
+            options["cleanup"] = normalized["cleanup"]
+        if options:
+            normalized["options"] = options
+
+        # legacy 실행 모드 힌트를 step execution_mode로 반영
+        legacy_mode = normalized.get("execution_mode")
+        mapped_mode: Optional[ExecutionMode] = None
+        if isinstance(legacy_mode, str):
+            mode = legacy_mode.strip().lower()
+            if mode in {"docker", "docker_only"}:
+                mapped_mode = ExecutionMode.DOCKER
+            elif mode in {"vm", "vm_only"}:
+                mapped_mode = ExecutionMode.VM
+
+        if mapped_mode is not None:
+            playbook = normalized.get("playbook")
+            if isinstance(playbook, dict):
+                playbook_copy = dict(playbook)
+                updated = False
+                for step_key in ("tests", "steps"):
+                    raw_steps = playbook_copy.get(step_key)
+                    if not isinstance(raw_steps, list):
+                        continue
+
+                    converted_steps = []
+                    for step in raw_steps:
+                        if isinstance(step, dict):
+                            step_copy = dict(step)
+                            if step_copy.get("execution_mode") in (None, "", "auto"):
+                                step_copy["execution_mode"] = mapped_mode.value
+                            converted_steps.append(step_copy)
+                        else:
+                            converted_steps.append(step)
+                    playbook_copy[step_key] = converted_steps
+                    updated = True
+
+                if updated:
+                    normalized["playbook"] = playbook_copy
+
+        return normalized
 
 
 # ── 실행 결과 모델 ──

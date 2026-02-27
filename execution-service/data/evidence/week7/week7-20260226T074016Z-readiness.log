@@ -1,0 +1,13 @@
+=== Week 7 VM Readiness Check ===
+workspace: /home/v4nity/attack-simulator/execution-service
+
+[OK]   /dev/kvm 존재 (crw-rw---- root:kvm)
+[OK]   현재 사용자(v4nity)가 kvm 그룹에 포함됨
+[OK]   QEMU 시스템 바이너리: /usr/bin/qemu-system-x86_64
+[OK]   qemu-img 바이너리: /usr/bin/qemu-img
+[OK]   cloud-init seed 생성 바이너리: /usr/bin/cloud-localds
+[OK]   cloud-init user-data: /home/v4nity/attack-simulator/execution-service/vm/user-data.yaml
+[OK]   Golden image: /home/v4nity/attack-simulator/execution-service/vm/victim-golden.qcow2
+[OK]   overlay 디렉토리 존재: /home/v4nity/attack-simulator/execution-service/vm/overlays
+
+RESULT: READY (Week 7 실환경 점검 통과)

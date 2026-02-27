@@ -1,0 +1,46 @@
+{
+  "exec_id": "7ca072e3",
+  "scenario": "VM Kernel Rootkit Simulation (T1014)",
+  "status": "failed",
+  "started_at": "2026-02-26T08:13:39.352665Z",
+  "finished_at": "2026-02-26T08:13:39.880318Z",
+  "steps": [
+    {
+      "technique": "SETUP",
+      "command": "qemu-system-x86_64 (VM 시작)",
+      "execution_mode": "vm",
+      "status": "failed",
+      "output": "",
+      "error": "QEMU 프로세스 시작 실패: QEMU 즉시 종료 (exit=1): Could not access KVM kernel module: Permission denied\nqemu-system-x86_64: failed to initialize kvm: Permission denied\nqemu-system-x86_64: falling back to tcg\nqemu-system-x86_64: -netdev user,id=net0,restrict=on,hostfwd=tcp::2222-:22: Could not set up host forwarding rule 'tcp::2222-:22'\n",
+      "duration_seconds": 0.0
+    },
+    {
+      "technique": "T1014",
+      "command": "sudo insmod /opt/modules/hello.ko && lsmod | grep '^hello\\b'",
+      "execution_mode": "vm",
+      "status": "failed",
+      "output": "",
+      "error": "VM 환경이 실행 중이 아님 (시작 실패 또는 미지원)",
+      "duration_seconds": 0.0
+    },
+    {
+      "technique": "T1014",
+      "command": "sudo dmesg | tail -n 200 | grep 'simulated rootkit install' | tail -n 1",
+      "execution_mode": "vm",
+      "status": "failed",
+      "output": "",
+      "error": "VM 환경이 실행 중이 아님 (시작 실패 또는 미지원)",
+      "duration_seconds": 0.0
+    },
+    {
+      "technique": "T1014",
+      "command": "sudo rmmod hello && ! lsmod | grep -q '^hello\\b' && echo 'MODULE_REMOVED'",
+      "execution_mode": "vm",
+      "status": "failed",
+      "output": "",
+      "error": "VM 환경이 실행 중이 아님 (시작 실패 또는 미지원)",
+      "duration_seconds": 0.0
+    }
+  ],
+  "total_duration_seconds": 0.53
+}

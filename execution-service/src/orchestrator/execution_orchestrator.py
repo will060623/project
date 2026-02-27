@@ -28,6 +28,7 @@ from shared.models import (
     ExecutionStatus,
     Playbook,
     StepResult,
+    TestStep,
 )
 
 from common.config import DEFAULT_VARIABLES
@@ -60,6 +61,7 @@ class ExecutionOrchestrator:
         self._lock = threading.Lock()
         self._env_lock = threading.RLock()
         self._vm_env_lock = threading.RLock()
+        self._vm_step_lock = threading.RLock()
         self._active_executions = 0
         self._active_vm_executions = 0
         self._cancelled: set[str] = set()
@@ -146,6 +148,7 @@ class ExecutionOrchestrator:
                 if r.status
                 in (
                     ExecutionStatus.SUCCESS,
+                    ExecutionStatus.COMPLETED,
                     ExecutionStatus.FAILED,
                     ExecutionStatus.TIMEOUT,
                     ExecutionStatus.CANCELLED,
@@ -292,7 +295,7 @@ class ExecutionOrchestrator:
         self,
         playbook: Playbook,
         request_variables: dict[str, str],
-    ) -> list:
+    ) -> list[TestStep]:
         """Playbook의 모든 step 명령어에서 {{VAR}} 템플릿을 치환한다.
 
         원본 TestStep을 변경하지 않고 새 리스트를 반환한다.
@@ -353,6 +356,86 @@ class ExecutionOrchestrator:
 
         return resolved_steps
 
+    def _determine_required_environments(
+        self,
+        resolved_tests: list[TestStep],
+    ) -> tuple[bool, bool]:
+        """실행 step 기준으로 Docker/VM 환경 필요 여부를 계산한다."""
+        needs_docker = False
+        needs_vm = False
+        for step in resolved_tests:
+            mode = select_execution_mode(
+                technique=step.technique,
+                command=step.command,
+                explicit_mode=step.execution_mode,
+            )
+            safety_result = self._safety_guard.check(step.command, mode.value)
+            if mode == ExecutionMode.DOCKER:
+                if safety_result.verdict not in (
+                    CommandVerdict.BLOCK,
+                    CommandVerdict.WARN_VM_ONLY,
+                ):
+                    needs_docker = True
+            elif mode == ExecutionMode.VM:
+                if safety_result.verdict != CommandVerdict.BLOCK:
+                    needs_vm = True
+        return needs_docker, needs_vm
+
+    def preflight_check(self, request: ExecuteRequest) -> list[dict[str, str]]:
+        """실행 전 환경 준비 상태를 점검하고 이슈 목록을 반환한다."""
+        issues: list[dict[str, str]] = []
+
+        try:
+            resolved_tests = self._resolve_playbook_commands(
+                request.playbook,
+                request.variables,
+            )
+        except ValueError as e:
+            issues.append(
+                {
+                    "code": "UNRESOLVED_TEMPLATE_VARIABLES",
+                    "mode": "common",
+                    "message": str(e),
+                }
+            )
+            return issues
+
+        needs_docker, needs_vm = self._determine_required_environments(resolved_tests)
+
+        if needs_docker:
+            try:
+                self.docker_executor.validate_runtime_readiness()
+            except Exception as e:
+                issues.append(
+                    {
+                        "code": "DOCKER_NOT_READY",
+                        "mode": "docker",
+                        "message": str(e),
+                    }
+                )
+
+        if needs_vm:
+            try:
+                vm_issues = self.vm_executor.collect_readiness_issues()
+                for message in vm_issues:
+                    issues.append(
+                        {
+                            "code": "VM_NOT_READY",
+                            "mode": "vm",
+                            "message": message,
+                        }
+                    )
+            except Exception as e:
+                issues.append(
+                    {
+                        "code": "VM_NOT_READY",
+                        "mode": "vm",
+                        "message": f"VM readiness 점검 실패: {e}",
+                    }
+                )
+
+        return issues
+
     def _execute_inner(
         self,
         exec_id: str,
@@ -368,27 +451,7 @@ class ExecutionOrchestrator:
         resolved_tests = self._resolve_playbook_commands(
             playbook, request.variables
         )
-
-        needs_docker = False
-        needs_vm = False
-        for step in resolved_tests:
-            mode = select_execution_mode(
-                technique=step.technique,
-                command=step.command,
-                explicit_mode=step.execution_mode,
-            )
-            if mode == ExecutionMode.DOCKER:
-                # Safety Guard 사전 검사: 실제 실행될 step이 있는지 확인
-                safety_result = self._safety_guard.check(step.command, mode.value)
-                if safety_result.verdict not in (
-                    CommandVerdict.BLOCK,
-                    CommandVerdict.WARN_VM_ONLY,
-                ):
-                    needs_docker = True
-            elif mode == ExecutionMode.VM:
-                safety_result = self._safety_guard.check(step.command, mode.value)
-                if safety_result.verdict != CommandVerdict.BLOCK:
-                    needs_vm = True
+        needs_docker, needs_vm = self._determine_required_environments(resolved_tests)
 
         # Docker 환경 시작 (필요 시, 레퍼런스 카운팅)
         if needs_docker:
@@ -547,18 +610,20 @@ class ExecutionOrchestrator:
                         step, timeout=step_timeout
                     )
                 elif mode == ExecutionMode.VM:
-                    if not needs_vm or not self.vm_executor.is_environment_running():
-                        step_result = StepResult(
-                            technique=step.technique,
-                            command=step.command,
-                            execution_mode=ExecutionMode.VM,
-                            status=ExecutionStatus.FAILED,
-                            error="VM 환경이 실행 중이 아님 (시작 실패 또는 미지원)",
-                        )
-                    else:
-                        step_result = self.vm_executor.execute_step(
-                            step, timeout=step_timeout
-                        )
+                    # 단일 VM 환경 공유 시 동시 step 실행으로 인한 상태 간섭을 방지한다.
+                    with self._vm_step_lock:
+                        if not needs_vm or not self.vm_executor.is_environment_running():
+                            step_result = StepResult(
+                                technique=step.technique,
+                                command=step.command,
+                                execution_mode=ExecutionMode.VM,
+                                status=ExecutionStatus.FAILED,
+                                error="VM 환경이 실행 중이 아님 (시작 실패 또는 미지원)",
+                            )
+                        else:
+                            step_result = self.vm_executor.execute_step(
+                                step, timeout=step_timeout
+                            )
                 else:
                     step_result = StepResult(
                         technique=step.technique,

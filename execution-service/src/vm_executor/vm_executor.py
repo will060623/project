@@ -28,6 +28,7 @@ logger = structlog.get_logger(__name__)
 
 # SSH 연결 설정
 _SSH_PORT = 2222
+_SSH_PORT_RETRY_WINDOW = 32  # 포트 충돌 시 재시도 범위
 _SSH_CONNECT_TIMEOUT = 10  # SSH 연결 시도 타임아웃 (초)
 _SSH_BOOT_WAIT_MAX = 60  # VM 부팅 + SSH 대기 최대 시간 (초)
 _SSH_BOOT_POLL_INTERVAL = 2  # SSH 연결 시도 간격 (초)
@@ -38,6 +39,7 @@ _QEMU_CPUS = 2
 _QEMU_SHUTDOWN_TIMEOUT = 10  # QEMU 프로세스 종료 대기 (초)
 _MAX_OUTPUT_BYTES = 1_048_576  # 출력 최대 크기 (1MB)
 _HOST_TIMEOUT_GRACE = 10  # 호스트 측 타임아웃 추가 여유 (초)
+_KVM_SMOKE_TIMEOUT = 2  # KVM 가속 스모크 테스트 제한 시간 (초)
 
 
 class VMExecutor:
@@ -57,7 +59,8 @@ class VMExecutor:
         self._vm_pool = vm_pool or VMPool()
         self._ssh_user = ssh_user
         self._ssh_password = ssh_password
-        self._ssh_port = ssh_port
+        self._base_ssh_port = max(1, min(65535, ssh_port))
+        self._ssh_port = self._base_ssh_port
         self._qemu_process: Optional[subprocess.Popen] = None
         self._overlay_path: Optional[Path] = None
         self._exec_id: Optional[str] = None
@@ -66,6 +69,62 @@ class VMExecutor:
     def is_available(self) -> bool:
         """QEMU/KVM을 사용할 수 있는 환경인지 확인."""
         return self._vm_pool.is_qemu_available()
+
+    def collect_readiness_issues(self) -> list[str]:
+        """VM 실행 사전 점검 결과를 문자열 목록으로 반환한다."""
+        issues: list[str] = []
+
+        if not self._vm_pool.is_qemu_available():
+            issues.append("qemu-system-x86_64 바이너리를 찾을 수 없음")
+
+        if not self._vm_pool.is_golden_image_ready():
+            issues.append(f"Golden Image가 없음: {self._vm_pool.golden_image}")
+
+        kvm_path = Path("/dev/kvm")
+        if not kvm_path.exists():
+            issues.append("/dev/kvm 장치를 찾을 수 없음")
+        elif not os.access(kvm_path, os.R_OK | os.W_OK):
+            issues.append("/dev/kvm 읽기/쓰기 권한 없음")
+
+        if not issues:
+            smoke_issue = self._run_kvm_smoke_test()
+            if smoke_issue:
+                issues.append(smoke_issue)
+
+        return issues
+
+    @staticmethod
+    def _run_kvm_smoke_test() -> str | None:
+        """KVM 가속이 실제로 동작하는지 qemu 단기 실행으로 확인한다."""
+        cmd = [
+            "qemu-system-x86_64",
+            "-machine", "accel=kvm",
+            "-display", "none",
+            "-nographic",
+            "-nodefaults",
+            "-S",
+            "-monitor", "none",
+            "-serial", "none",
+        ]
+        try:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=_KVM_SMOKE_TIMEOUT,
+                check=False,
+            )
+            stderr = (result.stderr or "").strip()
+            if stderr:
+                first_line = stderr.splitlines()[0]
+                return f"KVM 스모크 테스트 실패: {first_line}"
+            return "KVM 스모크 테스트가 즉시 종료됨 (가속 미동작 가능)"
+        except subprocess.TimeoutExpired:
+            return None
+        except FileNotFoundError:
+            return "qemu-system-x86_64 바이너리를 찾을 수 없음"
+        except Exception as e:
+            return f"KVM 스모크 테스트 실패: {e}"
 
     def start_environment(self, exec_id: str = "default") -> None:
         """VM 환경을 시작한다.
@@ -88,12 +147,33 @@ class VMExecutor:
         self._overlay_path = self._vm_pool.create_overlay(exec_id)
         logger.info("vm_overlay_created", path=str(self._overlay_path))
 
-        # 2. QEMU 프로세스 시작
-        try:
-            self._qemu_process = self._start_qemu(self._overlay_path)
-        except Exception as e:
+        # 2. QEMU 프로세스 시작 (포트 충돌 시 자동 재시도)
+        start_error: Exception | None = None
+        for port in self._iter_ssh_ports():
+            self._ssh_port = port
+            try:
+                self._qemu_process = self._start_qemu(self._overlay_path)
+                start_error = None
+                break
+            except Exception as e:
+                start_error = e
+                if self._is_port_forward_conflict(str(e)):
+                    logger.warning(
+                        "qemu_hostfwd_conflict_retry",
+                        exec_id=exec_id,
+                        ssh_port=port,
+                        error=str(e),
+                    )
+                    continue
+                self._cleanup_overlay()
+                raise VMError(f"QEMU 프로세스 시작 실패: {e}") from e
+
+        if self._qemu_process is None:
             self._cleanup_overlay()
-            raise VMError(f"QEMU 프로세스 시작 실패: {e}") from e
+            raise VMError(
+                "QEMU 프로세스 시작 실패: SSH 포트 충돌 재시도 한도 초과 "
+                f"(base={self._base_ssh_port}, tries={_SSH_PORT_RETRY_WINDOW}): {start_error}"
+            )
 
         # 3. SSH 대기
         try:
@@ -103,6 +183,27 @@ class VMExecutor:
             raise
 
         logger.info("vm_environment_started", exec_id=exec_id)
+
+    def _iter_ssh_ports(self) -> list[int]:
+        """QEMU hostfwd에 사용할 SSH 포트 후보를 반환한다."""
+        ports: list[int] = []
+        for offset in range(_SSH_PORT_RETRY_WINDOW):
+            candidate = self._base_ssh_port + offset
+            if 1 <= candidate <= 65535:
+                ports.append(candidate)
+        return ports or [self._base_ssh_port]
+
+    @staticmethod
+    def _is_port_forward_conflict(error_text: str) -> bool:
+        """QEMU user networking hostfwd 포트 충돌 여부를 판별한다."""
+        lowered = error_text.lower()
+        if "failed to initialize kvm" in lowered or "could not access kvm kernel module" in lowered:
+            return False
+        if "permission denied" in lowered and "host forwarding rule" in lowered:
+            return False
+        if "address already in use" in lowered or "failed to find an available port" in lowered:
+            return True
+        return False
 
     def stop_environment(self) -> None:
         """VM 환경을 정리한다.
@@ -248,7 +349,7 @@ class VMExecutor:
             "-smp", str(_QEMU_CPUS),
             "-nographic",
             "-drive", f"file={overlay_path},format=qcow2",
-            "-netdev", f"user,id=net0,hostfwd=tcp::{self._ssh_port}-:22",
+            "-netdev", f"user,id=net0,restrict=on,hostfwd=tcp::{self._ssh_port}-:22",
             "-device", "virtio-net-pci,netdev=net0",
         ]
 
@@ -258,7 +359,7 @@ class VMExecutor:
             cmd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
-            preexec_fn=os.setsid,
+            start_new_session=True,
         )
 
         # 즉시 종료 확인 (바이너리 없음, 권한 부족 등)

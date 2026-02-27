@@ -7,6 +7,7 @@ Golden Image를 backing file로 사용하여 매 실행마다
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -23,6 +24,7 @@ _GOLDEN_IMAGE_NAME = "victim-golden.qcow2"
 _OVERLAY_DIR_NAME = "overlays"
 _SEED_ISO_NAME = "seed.iso"
 _USER_DATA_NAME = "user-data.yaml"
+_EXEC_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
 
 
 class VMPool:
@@ -81,6 +83,9 @@ class VMPool:
             VMError: Golden Image가 없는 경우.
             VMSnapshotError: overlay 생성 실패.
         """
+        if not _EXEC_ID_RE.match(exec_id):
+            raise VMError(f"잘못된 exec_id 형식: {exec_id!r}")
+
         if not self.is_golden_image_ready():
             raise VMError(
                 f"Golden Image가 없음: {self._golden_image}. "
