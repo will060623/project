@@ -55,6 +55,9 @@ execution-service/vm/*.log
 *.docx
 *.zip
 
+# Presentation files
+ppt/
+
 # OS
 .DS_Store
 Thumbs.db
