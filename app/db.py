@@ -42,7 +42,11 @@ def save_scenario(scenario_json: dict, dsl_yaml: str, playbook_ir: dict) -> str:
             dsl_yaml, "valid",
         ))
 
-        # scenario_steps  (MITRE tactic/technique FK는 검증 생략 – 데모)
+        # mitre_techniques에 실제 존재하는 ID 목록 조회 (FK 검증용)
+        cur.execute("SELECT id FROM mitre_techniques")
+        valid_technique_ids = {row[0] for row in cur.fetchall()}
+
+        # scenario_steps
         for i, step in enumerate(steps_raw, 1):
             tech_raw = step.get("technique", "")
             if isinstance(tech_raw, dict):
@@ -51,6 +55,9 @@ def save_scenario(scenario_json: dict, dsl_yaml: str, playbook_ir: dict) -> str:
                 tech_id = str(tech_raw).split(" - ")[0].strip()
             else:
                 tech_id = str(tech_raw).strip()
+
+            # FK 미존재 시 NULL 저장 (LLM이 비표준 ID 생성하는 경우 대비)
+            tech_id = tech_id if tech_id in valid_technique_ids else None
 
             step_id = f"step-{i:02d}"
             cur.execute("""
@@ -63,7 +70,7 @@ def save_scenario(scenario_json: dict, dsl_yaml: str, playbook_ir: dict) -> str:
                 step_id, scenario_id, i,
                 step.get("name", step.get("tactic", "")),
                 None,  # tactic_id – FK 검증 없이 NULL
-                tech_id if tech_id else None,
+                tech_id,
                 step.get("description", ""),
                 "victim",
                 psycopg2.extras.Json(step.get("parameters", {})),
@@ -81,7 +88,8 @@ def save_scenario(scenario_json: dict, dsl_yaml: str, playbook_ir: dict) -> str:
 
         # playbook_steps
         for pb_step in playbook_ir.get("steps", []):
-            tech_id = pb_step.get("technique_id") or None
+            raw_tid = pb_step.get("technique_id") or ""
+            tech_id = raw_tid if raw_tid in valid_technique_ids else None
             cur.execute("""
                 INSERT INTO playbook_steps
                     (playbook_id, step_ref, technique_id, command, executor,
