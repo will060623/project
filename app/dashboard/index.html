@@ -16,7 +16,7 @@ header h1 { font-size: 1.1rem; font-weight: 600; color: #f0f6fc; }
 .badge { background: #21262d; border: 1px solid #30363d; border-radius: 12px;
          padding: 2px 10px; font-size: 0.72rem; color: #8b949e; }
 
-.layout { display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 53px); }
+.layout { display: grid; grid-template-columns: 300px 1fr; height: calc(100vh - 53px); }
 
 /* ── 사이드바 ── */
 .sidebar { background: #161b22; border-right: 1px solid #30363d;
@@ -33,6 +33,7 @@ input, select, textarea {
   outline: none; transition: border-color .2s;
 }
 input:focus, select:focus, textarea:focus { border-color: #388bfd; }
+select option { background: #161b22; }
 textarea { resize: vertical; min-height: 60px; }
 
 .btn {
@@ -65,7 +66,7 @@ textarea { resize: vertical; min-height: 60px; }
 .tab-bar { display: flex; background: #161b22; border-bottom: 1px solid #30363d;
            padding: 0 20px; }
 .tab { padding: 12px 16px; font-size: 0.85rem; cursor: pointer; color: #8b949e;
-       border-bottom: 2px solid transparent; transition: color .2s; }
+       border-bottom: 2px solid transparent; transition: color .2s; white-space: nowrap; }
 .tab:hover { color: #c9d1d9; }
 .tab.active { color: #f0f6fc; border-bottom-color: #388bfd; }
 
@@ -149,12 +150,17 @@ textarea { resize: vertical; min-height: 60px; }
 <div class="layout">
   <!-- 사이드바 -->
   <div class="sidebar">
-    <!-- STEP 1: 입력 -->
     <div class="sidebar-section">
       <h3>STEP 1 — 시나리오 생성</h3>
 
       <label>공격 유형</label>
-      <input id="attack-type" type="text" placeholder="예: Ransomware, APT, Supply Chain..." value="Web Application Exploit and Data Exfiltration">
+      <select id="attack-type">
+        <option value="Web Application Exploit and Data Exfiltration">웹 애플리케이션 침투 및 데이터 탈취</option>
+        <option value="SSH Brute Force followed by Ransomware Deployment">SSH 브루트포스 후 랜섬웨어 배포</option>
+        <option value="APT Long-Term Persistence using Living-off-the-Land Techniques">APT 장기 지속 침투 (Living off the Land)</option>
+        <option value="Supply Chain Attack via Compromised CI/CD Pipeline">CI/CD 파이프라인 공급망 공격</option>
+        <option value="Insider Threat with Privileged Access Abuse and Data Exfiltration">내부자 위협 — 권한 남용 및 데이터 유출</option>
+      </select>
 
       <label>타겟 OS / 환경</label>
       <input id="target-os" type="text" value="Linux server (Ubuntu 22.04, production)">
@@ -168,15 +174,21 @@ textarea { resize: vertical; min-height: 60px; }
 
       <label>LLM 백엔드</label>
       <select id="backend">
-        <option value="ollama" selected>Ollama (로컬)</option>
+        <option value="ollama" selected>Ollama</option>
         <option value="groq">Groq API</option>
       </select>
 
       <label>Ollama 호스트</label>
-      <input id="ollama-host" type="text" value="http://223.195.33.105:11434">
+      <select id="ollama-host">
+        <option value="http://223.195.33.105:11434">외부망 — 223.195.33.105:11434</option>
+        <option value="http://192.168.0.23:11434">내부망 — 192.168.0.23:11434</option>
+      </select>
 
       <label>Ollama 모델</label>
-      <input id="ollama-model" type="text" value="qwen2.5:14b">
+      <select id="ollama-model">
+        <option value="qwen2.5:14b" selected>qwen2.5:14b (고품질)</option>
+        <option value="qwen2.5:7b">qwen2.5:7b (빠름)</option>
+      </select>
 
       <div id="groq-key-row" style="display:none">
         <label>Groq API Key</label>
@@ -184,12 +196,6 @@ textarea { resize: vertical; min-height: 60px; }
       </div>
 
       <button class="btn btn-primary" id="btn-generate">시나리오 생성</button>
-    </div>
-
-    <!-- 시나리오 목록 -->
-    <div class="sidebar-section" style="flex:1; overflow-y:auto;">
-      <h3>저장된 시나리오</h3>
-      <div id="scenario-list"><span style="color:#8b949e;font-size:0.8rem;">불러오는 중...</span></div>
     </div>
   </div>
 
@@ -200,12 +206,13 @@ textarea { resize: vertical; min-height: 60px; }
       <div class="tab" data-tab="execution">실행 로그</div>
       <div class="tab" data-tab="result">결과</div>
       <div class="tab" data-tab="history">실행 이력</div>
+      <div class="tab" data-tab="scenarios">저장된 시나리오</div>
     </div>
 
     <!-- 미리보기 탭 -->
     <div class="panel active" id="tab-preview">
       <div id="preview-empty" class="card" style="text-align:center; padding:40px; color:#8b949e;">
-        왼쪽에서 시나리오를 생성하거나 선택하세요.
+        왼쪽에서 시나리오를 생성하거나 [저장된 시나리오] 탭에서 선택하세요.
       </div>
 
       <div id="preview-loading" class="loading-row" style="display:none">
@@ -220,7 +227,6 @@ textarea { resize: vertical; min-height: 60px; }
             <span class="badge" id="preview-steps-badge"></span>
             <span class="badge" id="preview-mapped-badge"></span>
           </div>
-          <!-- STEP 4: 실행 승인 버튼 -->
           <button class="btn btn-danger" id="btn-execute" style="max-width:200px;" disabled>
             실행 승인 (STEP 4)
           </button>
@@ -268,11 +274,9 @@ textarea { resize: vertical; min-height: 60px; }
         </div>
         <div class="card">
           <h4>스텝별 결과</h4>
-          <table class="step-table" id="result-table">
+          <table class="step-table">
             <thead>
-              <tr>
-                <th>스텝</th><th>기법</th><th>상태</th><th>실행시간</th><th>명령어</th>
-              </tr>
+              <tr><th>스텝</th><th>기법</th><th>상태</th><th>실행시간</th><th>명령어</th></tr>
             </thead>
             <tbody id="result-rows"></tbody>
           </table>
@@ -280,17 +284,28 @@ textarea { resize: vertical; min-height: 60px; }
       </div>
     </div>
 
-    <!-- 이력 탭 -->
+    <!-- 실행 이력 탭 -->
     <div class="panel" id="tab-history">
       <div class="card">
         <h4>실행 이력</h4>
-        <table class="step-table" id="history-table">
+        <table class="step-table">
           <thead>
             <tr><th>Run ID</th><th>시나리오</th><th>상태</th><th>시작시각</th><th>요약</th></tr>
           </thead>
-          <tbody id="history-rows"><tr><td colspan="5" style="color:#8b949e;text-align:center;padding:20px;">불러오는 중...</td></tr></tbody>
+          <tbody id="history-rows">
+            <tr><td colspan="5" style="color:#8b949e;text-align:center;padding:20px;">불러오는 중...</td></tr>
+          </tbody>
         </table>
         <button class="btn btn-outline" id="btn-refresh-history" style="max-width:120px;">새로고침</button>
+      </div>
+    </div>
+
+    <!-- 저장된 시나리오 탭 -->
+    <div class="panel" id="tab-scenarios">
+      <div class="card">
+        <h4>저장된 시나리오</h4>
+        <div id="scenario-list"><span style="color:#8b949e;font-size:0.8rem;">불러오는 중...</span></div>
+        <button class="btn btn-outline" id="btn-refresh-scenarios" style="max-width:120px; margin-top:12px;">새로고침</button>
       </div>
     </div>
   </div>
@@ -299,13 +314,12 @@ textarea { resize: vertical; min-height: 60px; }
 <div id="toast"></div>
 
 <script>
-const API = '';  // 같은 오리진
+const API = '';
 
-// ── 상태 ─────────────────────────────────────────────────────────────
 let currentScenarioId = null;
 let currentRunId      = null;
 
-// ── 유틸 ─────────────────────────────────────────────────────────────
+// ── 유틸 ──────────────────────────────────────────────────────────────
 function toast(msg, dur = 3000) {
   const el = document.getElementById('toast');
   el.textContent = msg;
@@ -320,7 +334,7 @@ function switchTab(name) {
 
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
 
-// LLM 백엔드 선택
+// Groq key 행 토글
 document.getElementById('backend').addEventListener('change', e => {
   document.getElementById('groq-key-row').style.display = e.target.value === 'groq' ? 'block' : 'none';
 });
@@ -328,8 +342,7 @@ document.getElementById('backend').addEventListener('change', e => {
 // ── API 헬스체크 ──────────────────────────────────────────────────────
 async function checkHealth() {
   try {
-    const r = await fetch(`${API}/health`);
-    const j = await r.json();
+    await fetch(`${API}/health`);
     document.getElementById('api-status').textContent = '● API 연결됨';
     document.getElementById('api-status').style.color = '#3fb950';
   } catch {
@@ -338,18 +351,23 @@ async function checkHealth() {
   }
 }
 
-// ── 시나리오 목록 ─────────────────────────────────────────────────────
+// ── 저장된 시나리오 목록 ───────────────────────────────────────────────
 async function loadScenarioList() {
   try {
     const r = await fetch(`${API}/api/scenarios`);
     const list = await r.json();
     const el = document.getElementById('scenario-list');
-    if (!list.length) { el.innerHTML = '<span style="color:#8b949e;font-size:0.8rem;">없음</span>'; return; }
+    if (!list.length) {
+      el.innerHTML = '<span style="color:#8b949e;font-size:0.8rem;">저장된 시나리오 없음</span>';
+      return;
+    }
     el.innerHTML = list.map(s => `
       <div class="scenario-item ${s.id === currentScenarioId ? 'active' : ''}"
            onclick="loadScenario('${s.id}')">
         <div class="name">${s.name || s.id}</div>
-        <div class="meta">${new Date(s.created_at).toLocaleString('ko-KR')}</div>
+        <div class="meta">${new Date(s.created_at).toLocaleString('ko-KR')}
+          &nbsp;·&nbsp;<span style="color:${s.safety_default==='risky'?'#d29922':'#f85149'}">${s.safety_default||''}</span>
+        </div>
       </div>`).join('');
   } catch(e) { console.error(e); }
 }
@@ -369,14 +387,14 @@ async function loadScenario(id) {
       scenario_id:   s.id,
       scenario_name: s.name,
       description:   s.description,
-      steps:         (s.steps || []).map(st => ({
+      steps: (s.steps || []).map(st => ({
         step: st.step_number,
         tactic: st.tactic_id || '',
         technique: st.technique_id || '',
         description: st.description,
       })),
       playbook_steps: s.steps?.length || 0,
-      mapped_steps:   0,
+      mapped_steps: 0,
     });
     loadScenarioList();
   } catch(e) { toast('시나리오 불러오기 실패'); }
@@ -391,16 +409,13 @@ function renderPreview(data) {
   document.getElementById('preview-mapped-badge').textContent = `매핑됨 ${data.mapped_steps || 0}`;
   document.getElementById('btn-execute').disabled = false;
 
-  const tbody = document.getElementById('step-rows');
-  tbody.innerHTML = (data.steps || []).map(s => {
+  document.getElementById('step-rows').innerHTML = (data.steps || []).map(s => {
     const tech = typeof s.technique === 'object' ? s.technique.id || '' : s.technique || '';
-    const techParts = tech.split(' - ');
-    const techId   = techParts[0] || tech;
-    const techName = techParts[1] || '';
+    const [techId, techName] = tech.split(' - ');
     return `<tr>
       <td>${s.step}</td>
       <td><span class="tactic-tag">${s.tactic || ''}</span></td>
-      <td><span class="tech-id">${techId}</span>${techName ? '<br><small style="color:#8b949e">'+techName+'</small>' : ''}</td>
+      <td><span class="tech-id">${techId || tech}</span>${techName ? '<br><small style="color:#8b949e">'+techName+'</small>' : ''}</td>
       <td style="color:#8b949e">${s.description || ''}</td>
     </tr>`;
   }).join('');
@@ -418,12 +433,12 @@ document.getElementById('btn-generate').addEventListener('click', async () => {
   switchTab('preview');
 
   const payload = {
-    attack_type:  document.getElementById('attack-type').value.trim(),
+    attack_type:  document.getElementById('attack-type').value,
     target_os:    document.getElementById('target-os').value.trim(),
     num_steps:    parseInt(document.getElementById('num-steps').value),
     backend:      document.getElementById('backend').value,
-    ollama_host:  document.getElementById('ollama-host').value.trim(),
-    ollama_model: document.getElementById('ollama-model').value.trim(),
+    ollama_host:  document.getElementById('ollama-host').value,
+    ollama_model: document.getElementById('ollama-model').value,
     groq_api_key: document.getElementById('groq-key').value.trim() || null,
   };
 
@@ -433,10 +448,7 @@ document.getElementById('btn-generate').addEventListener('click', async () => {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(payload),
     });
-    if (!r.ok) {
-      const err = await r.json();
-      throw new Error(err.detail || '생성 실패');
-    }
+    if (!r.ok) { const err = await r.json(); throw new Error(err.detail || '생성 실패'); }
     const data = await r.json();
     document.getElementById('preview-loading').style.display = 'none';
     document.getElementById('preview-content').style.display = 'block';
@@ -465,9 +477,9 @@ document.getElementById('btn-execute').addEventListener('click', async () => {
   switchTab('execution');
   const logBox = document.getElementById('log-box');
   logBox.innerHTML = '';
-  document.getElementById('exec-status-badge').innerHTML = '<span class="status-badge status-running">실행중</span>';
+  document.getElementById('exec-status-badge').innerHTML =
+    '<span class="status-badge status-running">실행중</span>';
 
-  // STEP 4: run_id 발급
   let runId;
   try {
     const r = await fetch(`${API}/api/execute`, {
@@ -476,8 +488,7 @@ document.getElementById('btn-execute').addEventListener('click', async () => {
       body: JSON.stringify({scenario_id: currentScenarioId}),
     });
     if (!r.ok) { const e = await r.json(); throw new Error(e.detail); }
-    const j = await r.json();
-    runId = j.run_id;
+    runId = (await r.json()).run_id;
     currentRunId = runId;
   } catch(e) {
     toast('실행 시작 실패: ' + e.message, 5000);
@@ -485,7 +496,6 @@ document.getElementById('btn-execute').addEventListener('click', async () => {
     return;
   }
 
-  // SSE 스트림
   const evtSrc = new EventSource(`${API}/api/execute/${runId}/stream`);
 
   function appendLog(html) {
@@ -495,22 +505,17 @@ document.getElementById('btn-execute').addEventListener('click', async () => {
 
   evtSrc.onmessage = (e) => {
     const ev = JSON.parse(e.data);
-
     if (ev.type === 'start') {
       appendLog(`<span class="log-start">▶ ${ev.message}</span>`);
-
     } else if (ev.type === 'step_start') {
       appendLog(`<span class="log-step">━━ [${ev.step_ref}] ${ev.technique_id} | ${ev.safety?.toUpperCase()}</span>`);
       appendLog(`<span class="log-info">   CMD: ${ev.command?.slice(0,120) || '(없음)'}</span>`);
-
     } else if (ev.type === 'step_result') {
-      const cls = {success:'log-success', failure:'log-failure', dry_run:'log-dryrun',
-                   skipped:'log-skip', timeout:'log-failure'}[ev.status] || 'log-info';
-      const icon = {success:'✓', failure:'✗', dry_run:'◎', skipped:'○', timeout:'⏱'}[ev.status] || '?';
+      const cls  = {success:'log-success',failure:'log-failure',dry_run:'log-dryrun',skipped:'log-skip',timeout:'log-failure'}[ev.status] || 'log-info';
+      const icon = {success:'✓',failure:'✗',dry_run:'◎',skipped:'○',timeout:'⏱'}[ev.status] || '?';
       appendLog(`<span class="${cls}">   ${icon} ${ev.status.toUpperCase()} (${ev.duration_ms}ms)</span>`);
       if (ev.stdout?.trim()) appendLog(`<span class="log-info">   ${ev.stdout.trim().slice(0,300)}</span>`);
       if (ev.stderr?.trim()) appendLog(`<span class="log-failure">   ERR: ${ev.stderr.trim().slice(0,200)}</span>`);
-
     } else if (ev.type === 'done') {
       const s = ev.summary || {};
       appendLog(`<span class="log-done">━━ 완료: 성공=${s.success} 실패=${s.failure} 건너뜀=${s.skipped}</span>`);
@@ -519,10 +524,8 @@ document.getElementById('btn-execute').addEventListener('click', async () => {
       renderResult(ev.summary, ev.results || []);
       evtSrc.close();
       btn.disabled = false; btn.textContent = '실행 승인 (STEP 4)';
-
     } else if (ev.type === 'abort') {
       appendLog(`<span class="log-failure">⚠ ${ev.message}</span>`);
-
     } else if (ev.type === 'end') {
       evtSrc.close();
     }
@@ -537,26 +540,23 @@ document.getElementById('btn-execute').addEventListener('click', async () => {
   };
 });
 
-// ── STEP 5: 결과 렌더 ────────────────────────────────────────────────
+// ── 결과 렌더 ─────────────────────────────────────────────────────────
 function renderResult(summary, results) {
   switchTab('result');
   document.getElementById('result-empty').style.display   = 'none';
   document.getElementById('result-content').style.display = 'block';
-
   document.getElementById('res-total').textContent   = summary?.total   ?? '-';
   document.getElementById('res-success').textContent = summary?.success ?? '-';
   document.getElementById('res-failure').textContent = summary?.failure ?? '-';
   document.getElementById('res-skipped').textContent = summary?.skipped ?? '-';
 
-  const tbody = document.getElementById('result-rows');
-  tbody.innerHTML = results.map(r => {
-    const statusClass = {success:'status-success', failure:'status-failure',
-                         dry_run:'status-dryrun',  skipped:'status-skip',
-                         timeout:'status-failure'}[r.status] || 'status-skip';
+  document.getElementById('result-rows').innerHTML = results.map(r => {
+    const sc = {success:'status-success',failure:'status-failure',dry_run:'status-dryrun',
+                skipped:'status-skip',timeout:'status-failure'}[r.status] || 'status-skip';
     return `<tr>
       <td>${r.step_ref}</td>
       <td><span class="tech-id">${r.technique_id || '-'}</span></td>
-      <td><span class="status-badge ${statusClass}">${r.status}</span></td>
+      <td><span class="status-badge ${sc}">${r.status}</span></td>
       <td>${r.duration_ms}ms</td>
       <td style="font-family:monospace;font-size:0.76rem;color:#8b949e;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.command?.slice(0,80) || '-'}</td>
     </tr>`;
@@ -587,8 +587,11 @@ async function loadHistory() {
 }
 
 document.getElementById('btn-refresh-history').addEventListener('click', loadHistory);
+document.getElementById('btn-refresh-scenarios').addEventListener('click', loadScenarioList);
+
 document.querySelectorAll('.tab').forEach(t => {
-  if (t.dataset.tab === 'history') t.addEventListener('click', loadHistory);
+  if (t.dataset.tab === 'history')   t.addEventListener('click', loadHistory);
+  if (t.dataset.tab === 'scenarios') t.addEventListener('click', loadScenarioList);
 });
 
 // ── 초기화 ────────────────────────────────────────────────────────────
