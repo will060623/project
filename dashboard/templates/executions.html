@@ -28,7 +28,7 @@
       </tr>
       </thead>
       <tbody>
-      {% for item in data.items %}
+      {% for item in data["items"] %}
         <tr>
           <td><a class="mono" href="{{ url_for('execution_detail', exec_id=item.exec_id) }}">{{ item.exec_id }}</a></td>
           <td>{{ item.scenario }}</td>

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}ATT&CK Heatmap - Attack Simulator{% endblock %}
+{% block head_extra %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>ATT&CK 히트맵</h1>
+  <p class="sub">최근 {{ heatmap_limit }}건 실행에서 Technique 결과를 tactic 기준으로 집계합니다.</p>
+
+  {% if error %}
+    <p class="text-error">{{ error }}</p>
+  {% endif %}
+
+  <div class="grid two">
+    <article class="card chart-card">
+      <h2>Tactic Distribution</h2>
+      <canvas id="tactic-chart" height="280"></canvas>
+    </article>
+    <article class="card">
+      <h2>Status Totals</h2>
+      <div class="heatmap-summary">
+        {% for status, count in status_totals.items() %}
+          <div class="metric-row">
+            <span class="metric-label">{{ status }}</span>
+            <span class="badge {{ status }}">{{ count }}</span>
+          </div>
+        {% else %}
+          <p>집계 가능한 데이터가 없습니다.</p>
+        {% endfor %}
+      </div>
+    </article>
+  </div>
+
+  <h2>Technique Results</h2>
+  <div class="table-wrap">
+    <table id="heatmap-table">
+      <thead>
+      <tr>
+        <th>Technique</th>
+        <th>Tactic</th>
+        <th>Status</th>
+        <th>Observed</th>
+      </tr>
+      </thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="mono">{{ row.technique }}</td>
+          <td>{{ row.tactic }}</td>
+          <td><span class="badge {{ row.status }}">{{ row.status }}</span></td>
+          <td>{{ row.count }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4">실행 데이터가 없습니다.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const labels = {{ chart_labels | tojson }};
+  const values = {{ chart_values | tojson }};
+  if (!labels.length || !values.length) {
+    return;
+  }
+  if (typeof Chart === "undefined") {
+    return;
+  }
+  const chartEl = document.getElementById("tactic-chart");
+  if (!chartEl) {
+    return;
+  }
+  new Chart(chartEl, {
+    type: "doughnut",
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        backgroundColor: [
+          "#0d8f5b",
+          "#d96b2b",
+          "#5f6d67",
+          "#0f7a5b",
+          "#b5302f",
+          "#9a6d1a",
+          "#7f4f89",
+          "#2f5b84",
+          "#3b7b89",
+          "#6a7f2a",
+          "#8a4f3f",
+          "#477f66",
+          "#7f3030",
+        ],
+        borderWidth: 0,
+      }],
+    },
+    options: {
+      plugins: {
+        legend: {
+          position: "bottom",
+        },
+      },
+    },
+  });
+})();
+</script>
+{% endblock %}

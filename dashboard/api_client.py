@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
-import requests
+import requests  # type: ignore[import-untyped]
 
 
 @dataclass
@@ -59,7 +59,7 @@ class ExecutionApiClient:
             return response.text
 
     def health(self) -> dict[str, Any]:
-        return self._request("GET", "/health")
+        return cast(dict[str, Any], self._request("GET", "/health"))
 
     def list_executions(
         self,
@@ -68,16 +68,20 @@ class ExecutionApiClient:
         offset: int = 0,
         limit: int = 20,
     ) -> dict[str, Any]:
-        params = {"offset": offset, "limit": limit}
+        params: dict[str, Any] = {"offset": offset, "limit": limit}
         if status:
             params["status"] = status
-        return self._request("GET", "/api/executions", params=params)
+        return cast(dict[str, Any], self._request("GET", "/api/executions", params=params))
 
     def get_execution(self, exec_id: str) -> dict[str, Any]:
-        return self._request("GET", f"/api/status/{exec_id}")
+        return cast(dict[str, Any], self._request("GET", f"/api/status/{exec_id}"))
+
+    def get_logs(self, exec_id: str) -> dict[str, Any]:
+        """실행 로그를 조회한다 (히트맵 집계용)."""
+        return cast(dict[str, Any], self._request("GET", f"/api/logs/{exec_id}"))
 
     def list_playbooks(self) -> dict[str, Any]:
-        return self._request("GET", "/api/playbooks")
+        return cast(dict[str, Any], self._request("GET", "/api/playbooks"))
 
     def execute_playbook(
         self,
@@ -87,11 +91,14 @@ class ExecutionApiClient:
         cleanup: bool = True,
     ) -> dict[str, Any]:
         payload = {"options": {"timeout": timeout, "cleanup": cleanup}}
-        return self._request(
-            "POST",
-            f"/api/playbooks/{filename}/execute",
-            json=payload,
-            timeout=max(float(timeout) + 15.0, self.timeout),
+        return cast(
+            dict[str, Any],
+            self._request(
+                "POST",
+                f"/api/playbooks/{filename}/execute",
+                json=payload,
+                timeout=max(float(timeout) + 15.0, self.timeout),
+            ),
         )
 
     def stream_logs(self, exec_id: str) -> requests.Response:
@@ -111,3 +118,7 @@ class ExecutionApiClient:
                 payload=response.text,
             )
         return response
+
+    def cancel_execution(self, exec_id: str) -> dict[str, Any]:
+        """실행 취소 요청을 보낸다."""
+        return cast(dict[str, Any], self._request("DELETE", f"/api/executions/{exec_id}"))

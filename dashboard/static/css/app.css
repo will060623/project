@@ -206,6 +206,10 @@ select {
   color: var(--ink);
 }
 
+.btn.danger {
+  background: var(--bad);
+}
+
 .btn.disabled {
   pointer-events: none;
   opacity: 0.35;
@@ -286,6 +290,25 @@ select {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.center-card {
+  text-align: center;
+  padding: 40px 18px;
+}
+
+.error-code {
+  margin: 0 0 8px;
+  font-size: clamp(2.4rem, 6vw, 3.6rem);
+  color: var(--muted);
+}
+
+.error-danger {
+  color: var(--bad);
+}
+
+.chart-card {
+  min-height: 340px;
 }
 
 @keyframes rise-in {

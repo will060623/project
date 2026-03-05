@@ -37,7 +37,7 @@
       <strong>{{ recent.total }}</strong>
     </div>
     <ul class="simple-list">
-      {% for item in recent.items %}
+      {% for item in recent["items"] %}
         <li>
           <a href="{{ url_for('execution_detail', exec_id=item.exec_id) }}">{{ item.exec_id }}</a>
           <span class="badge {{ item.status }}">{{ item.status }}</span>

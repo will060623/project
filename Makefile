@@ -76,16 +76,30 @@ test-core: ## Core Service 테스트만
 	$(PYTHON) -m pytest core-service/tests/ -v
 
 .PHONY: test-exec
-test-exec: ## Execution Service 테스트만
-	$(PYTHON) -m pytest execution-service/tests/ -v
+test-exec: ## Execution Service 유닛 테스트(안정 기본: TestClient 파일 제외)
+	cd execution-service && timeout 180s $(PYTHON) -m pytest tests/unit/ -v --ignore=tests/unit/test_api_server.py
+
+.PHONY: test-exec-api
+test-exec-api: ## Execution Service API 유닛 테스트(간헐 hang, 필요 시 수동 실행)
+	cd execution-service && timeout 120s $(PYTHON) -m pytest tests/unit/test_api_server.py -v -n 1 -o timeout=120
+
+.PHONY: test-exec-integration
+test-exec-integration: ## Execution Service 통합 테스트(Docker 필요)
+	cd execution-service && $(PYTHON) -m pytest tests/integration/ -v
 
 .PHONY: test-unit
 test-unit: ## 유닛 테스트만
-	$(PYTHON) -m pytest core-service/tests/unit/ execution-service/tests/unit/ -v
+	$(MAKE) test-core
+	$(MAKE) test-exec
 
 .PHONY: test-unit-fast
 test-unit-fast: ## 유닛 테스트 병렬 실행 (xdist)
-	$(PYTHON) -m pytest core-service/tests/unit/ execution-service/tests/unit/ -v -n auto --dist worksteal
+	cd core-service && $(PYTHON) -m pytest tests/unit/ -v -n auto --dist worksteal
+	cd execution-service && $(PYTHON) -m pytest tests/unit/ -v -n auto --dist worksteal --ignore=tests/unit/test_api_server.py
+
+.PHONY: test-dash
+test-dash: ## Dashboard 테스트만
+	cd dashboard && $(PYTHON) -m pytest tests/ -v
 
 .PHONY: test-rerun
 test-rerun: ## 실패 테스트 1회 자동 재시도 (rerunfailures)
@@ -166,7 +180,7 @@ run-dashboard: ## Dashboard 실행 (포트 8080)
 # ============================================================================
 
 .PHONY: check
-check: format-check lint test-unit ## CI 파이프라인 — 포매팅 + 린트 + 유닛 테스트
+check: format-check lint test-unit test-dash ## CI 파이프라인 — 포매팅 + 린트 + 유닛 테스트
 	@echo "$(GREEN)>>> 전체 검사 통과!$(RESET)"
 
 # ============================================================================

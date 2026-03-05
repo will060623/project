@@ -24,12 +24,29 @@
 
     const row = document.createElement("tr");
     const index = stepBody.querySelectorAll("tr").length + 1;
-    row.innerHTML = `
-      <td>${index}</td>
-      <td>${step.technique || "-"}</td>
-      <td><span class="badge ${step.status || ""}">${step.status || "-"}</span></td>
-      <td><code class="mono">${step.command || ""}</code></td>
-    `;
+
+    const indexCell = document.createElement("td");
+    indexCell.textContent = String(index);
+
+    const techniqueCell = document.createElement("td");
+    techniqueCell.textContent = step.technique || "-";
+
+    const statusCell = document.createElement("td");
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `badge ${step.status || ""}`;
+    statusBadge.textContent = step.status || "-";
+    statusCell.appendChild(statusBadge);
+
+    const commandCell = document.createElement("td");
+    const commandCode = document.createElement("code");
+    commandCode.className = "mono";
+    commandCode.textContent = step.command || "";
+    commandCell.appendChild(commandCode);
+
+    row.appendChild(indexCell);
+    row.appendChild(techniqueCell);
+    row.appendChild(statusCell);
+    row.appendChild(commandCell);
     stepBody.appendChild(row);
   };
 

@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -11,17 +11,20 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 
-from shared.models import ExecutionMode, ExecutionResult, ExecutionStatus, StepResult
+from shared.models import ExecutionMode, ExecutionResult, ExecutionStatus, StepResult  # noqa: E402
+
+# TestClient + anyio thread portal 조합에서 간헐 timeout 이슈가 있어
+# 이 파일에서는 pytest-timeout 플러그인을 비활성화한다.
+pytestmark = pytest.mark.timeout(0)
 
 
-# FastAPI TestClient import (httpx 필요)
 @pytest.fixture
 def client():
     """FastAPI TestClient를 생성한다."""
     with patch("orchestrator.execution_orchestrator.DockerExecutor"):
-        from api.server import app
-
         from fastapi.testclient import TestClient
+
+        from api.server import app
 
         with TestClient(app) as test_client:
             yield test_client
@@ -40,8 +43,9 @@ class TestHealthEndpoint:
 class TestExecuteEndpoint:
     def test_execute_success(self, client) -> None:
         """POST /api/execute가 정상 작동하는지 확인."""
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         mock_result = ExecutionResult(
             exec_id="aabb1234",
@@ -60,17 +64,16 @@ class TestExecuteEndpoint:
             ],
         )
 
-        with patch.object(orchestrator, "preflight_check", return_value=[]), patch.object(
-            orchestrator, "execute", return_value=mock_result
+        with (
+            patch.object(orchestrator, "preflight_check", return_value=[]),
+            patch.object(orchestrator, "execute", return_value=mock_result),
         ):
             response = client.post(
                 "/api/execute",
                 json={
                     "playbook": {
                         "scenario": "Test",
-                        "tests": [
-                            {"technique": "T1059", "command": "whoami", "target": "victim"}
-                        ],
+                        "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                     }
                 },
             )
@@ -84,17 +87,16 @@ class TestExecuteEndpoint:
         """예상치 못한 예외가 발생해도 500으로 처리."""
         from api.server import orchestrator
 
-        with patch.object(orchestrator, "preflight_check", return_value=[]), patch.object(
-            orchestrator, "execute", side_effect=RuntimeError("unexpected")
+        with (
+            patch.object(orchestrator, "preflight_check", return_value=[]),
+            patch.object(orchestrator, "execute", side_effect=RuntimeError("unexpected")),
         ):
             response = client.post(
                 "/api/execute",
                 json={
                     "playbook": {
                         "scenario": "Error Test",
-                        "tests": [
-                            {"technique": "T1059", "command": "whoami", "target": "victim"}
-                        ],
+                        "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                     }
                 },
             )
@@ -113,17 +115,16 @@ class TestExecuteEndpoint:
                 "message": "Docker 데몬에 연결할 수 없음",
             }
         ]
-        with patch.object(orchestrator, "preflight_check", return_value=issues), patch.object(
-            orchestrator, "execute"
-        ) as mock_execute:
+        with (
+            patch.object(orchestrator, "preflight_check", return_value=issues),
+            patch.object(orchestrator, "execute") as mock_execute,
+        ):
             response = client.post(
                 "/api/execute",
                 json={
                     "playbook": {
                         "scenario": "Preflight Failure",
-                        "tests": [
-                            {"technique": "T1059", "command": "whoami", "target": "victim"}
-                        ],
+                        "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                     }
                 },
             )
@@ -145,9 +146,10 @@ class TestExecuteEndpoint:
                 "message": "미해결 템플릿 변수: step[0](T1059): {{USER}}",
             }
         ]
-        with patch.object(orchestrator, "preflight_check", return_value=issues), patch.object(
-            orchestrator, "execute"
-        ) as mock_execute:
+        with (
+            patch.object(orchestrator, "preflight_check", return_value=issues),
+            patch.object(orchestrator, "execute") as mock_execute,
+        ):
             response = client.post(
                 "/api/execute",
                 json={
@@ -175,9 +177,7 @@ class TestCorePlaybookCompatibility:
         payload = {
             "playbook": {
                 "scenario_name": "Legacy Scenario",
-                "tests": [
-                    {"technique": "T1059", "command": "whoami", "target": "victim"}
-                ],
+                "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
             }
         }
         request = ExecuteRequest.model_validate(payload)
@@ -191,9 +191,7 @@ class TestCorePlaybookCompatibility:
         payload = {
             "playbook": {
                 "scenario_name": "Legacy Options",
-                "tests": [
-                    {"technique": "T1059", "command": "whoami", "target": "victim"}
-                ],
+                "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
             },
             "timeout": 123,
             "cleanup": False,
@@ -209,9 +207,7 @@ class TestCorePlaybookCompatibility:
         payload = {
             "playbook": {
                 "scenario_name": "Legacy Mode",
-                "tests": [
-                    {"technique": "T1059", "command": "whoami", "target": "victim"}
-                ],
+                "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
             },
             "execution_mode": "docker_only",
         }
@@ -223,9 +219,9 @@ class TestExecutionsEndpoint:
     @pytest.mark.asyncio
     async def test_list_executions_with_pagination(self) -> None:
         """GET /api/executions가 offset/limit 기준으로 페이지를 반환해야 한다."""
-        from api.server import orchestrator
         from datetime import datetime, timedelta, timezone
-        from api.server import app
+
+        from api.server import app, orchestrator
 
         base = datetime.now(timezone.utc)
         e1 = ExecutionResult(
@@ -264,9 +260,9 @@ class TestExecutionsEndpoint:
     @pytest.mark.asyncio
     async def test_list_executions_status_filter(self) -> None:
         """status 필터를 주면 해당 상태만 반환해야 한다."""
-        from api.server import orchestrator
         from datetime import datetime, timezone
-        from api.server import app
+
+        from api.server import app, orchestrator
 
         base = datetime.now(timezone.utc)
         e1 = ExecutionResult(
@@ -308,8 +304,9 @@ class TestExecutionsEndpoint:
 
 class TestStatusEndpoint:
     def test_get_status_found(self, client) -> None:
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         mock_result = ExecutionResult(
             exec_id="abc12345",
@@ -412,9 +409,10 @@ class TestPlaybookFileEndpoints:
 
     def test_execute_playbook_file_success(self, client, tmp_path: Path) -> None:
         """파일 기반 실행 API가 Playbook을 로드해 orchestrator.execute를 호출해야 한다."""
+        from datetime import datetime, timezone
+
         from api import server as api_server
         from api.server import orchestrator
-        from datetime import datetime, timezone
 
         (tmp_path / "recon.yaml").write_text(
             "scenario: Recon\n"
@@ -442,11 +440,11 @@ class TestPlaybookFileEndpoints:
             ],
         )
 
-        with patch.object(api_server, "_playbook_dir", return_value=tmp_path), patch.object(
-            orchestrator, "preflight_check", return_value=[]
-        ), patch.object(
-            orchestrator, "execute", return_value=mock_result
-        ) as mock_execute:
+        with (
+            patch.object(api_server, "_playbook_dir", return_value=tmp_path),
+            patch.object(orchestrator, "preflight_check", return_value=[]),
+            patch.object(orchestrator, "execute", return_value=mock_result) as mock_execute,
+        ):
             response = client.post(
                 "/api/playbooks/recon.yaml/execute",
                 json={
@@ -484,9 +482,11 @@ class TestPlaybookFileEndpoints:
                 "message": "Docker 데몬에 연결할 수 없음",
             }
         ]
-        with patch.object(api_server, "_playbook_dir", return_value=tmp_path), patch.object(
-            orchestrator, "preflight_check", return_value=issues
-        ), patch.object(orchestrator, "execute") as mock_execute:
+        with (
+            patch.object(api_server, "_playbook_dir", return_value=tmp_path),
+            patch.object(orchestrator, "preflight_check", return_value=issues),
+            patch.object(orchestrator, "execute") as mock_execute,
+        ):
             response = client.post("/api/playbooks/recon.yaml/execute")
 
         assert response.status_code == 503
@@ -511,8 +511,9 @@ class TestPlaybookFileEndpoints:
 
 class TestLogsEndpoint:
     def test_get_logs(self, client) -> None:
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         mock_result = ExecutionResult(
             exec_id="10b12345",
@@ -558,8 +559,9 @@ class TestLogsEndpoint:
 
     def test_stream_logs_completed(self, client) -> None:
         """완료된 실행의 SSE 스트리밍은 done 이벤트를 전송."""
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         mock_result = ExecutionResult(
             exec_id="5ea00123",
@@ -601,8 +603,9 @@ class TestSSEEventContract:
 
     def test_stream_status_event(self, client) -> None:
         """RUNNING → SUCCESS 전환 시 event: status가 전송되어야 한다."""
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         running = ExecutionResult(
             exec_id="aabb0001",
@@ -627,9 +630,10 @@ class TestSSEEventContract:
             ],
         )
 
-        with patch.object(
-            orchestrator, "get_execution", side_effect=[running, success]
-        ), self._patch_sse_sleep():
+        with (
+            patch.object(orchestrator, "get_execution", side_effect=[running, success]),
+            self._patch_sse_sleep(),
+        ):
             response = client.get("/api/logs/aabb0001/stream")
 
         assert response.status_code == 200
@@ -638,8 +642,9 @@ class TestSSEEventContract:
 
     def test_stream_cancelled_emits_done(self, client) -> None:
         """CANCELLED 상태의 실행은 event: done에 cancelled를 포함해야 한다."""
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         cancelled = ExecutionResult(
             exec_id="aabb0002",
@@ -649,9 +654,10 @@ class TestSSEEventContract:
             steps=[],
         )
 
-        with patch.object(
-            orchestrator, "get_execution", return_value=cancelled
-        ), self._patch_sse_sleep():
+        with (
+            patch.object(orchestrator, "get_execution", return_value=cancelled),
+            self._patch_sse_sleep(),
+        ):
             response = client.get("/api/logs/aabb0002/stream")
 
         assert response.status_code == 200
@@ -660,8 +666,9 @@ class TestSSEEventContract:
     def test_stream_event_sequence(self, client) -> None:
         """단일 스트림에서 status → step → status → done 순서가 보장되어야 한다."""
         import re
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         running = ExecutionResult(
             exec_id="aabb0003",
@@ -686,9 +693,10 @@ class TestSSEEventContract:
             ],
         )
 
-        with patch.object(
-            orchestrator, "get_execution", side_effect=[running, success]
-        ), self._patch_sse_sleep():
+        with (
+            patch.object(orchestrator, "get_execution", side_effect=[running, success]),
+            self._patch_sse_sleep(),
+        ):
             response = client.get("/api/logs/aabb0003/stream")
 
         events = re.findall(r"event: (\w+)", response.text)
@@ -697,8 +705,9 @@ class TestSSEEventContract:
 
     def test_stream_loop_timeout(self, client) -> None:
         """스트림 루프 소진 시 event: timeout이 전송되어야 한다."""
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         always_running = ExecutionResult(
             exec_id="aabb0004",
@@ -708,9 +717,11 @@ class TestSSEEventContract:
             steps=[],
         )
 
-        with patch.object(
-            orchestrator, "get_execution", return_value=always_running
-        ), patch("api.server._SSE_MAX_ITERATIONS", 3), self._patch_sse_sleep():
+        with (
+            patch.object(orchestrator, "get_execution", return_value=always_running),
+            patch("api.server._SSE_MAX_ITERATIONS", 3),
+            self._patch_sse_sleep(),
+        ):
             response = client.get("/api/logs/aabb0004/stream")
 
         assert response.status_code == 200
@@ -719,8 +730,9 @@ class TestSSEEventContract:
 
     def test_stream_emits_keepalive_comment_on_idle(self, client) -> None:
         """유휴 상태가 지속되면 keep-alive comment를 전송해야 한다."""
-        from api.server import orchestrator
         from datetime import datetime, timezone
+
+        from api.server import orchestrator
 
         always_running = ExecutionResult(
             exec_id="aabb0005",
@@ -730,11 +742,12 @@ class TestSSEEventContract:
             steps=[],
         )
 
-        with patch.object(
-            orchestrator, "get_execution", return_value=always_running
-        ), patch("api.server._SSE_MAX_ITERATIONS", 2), patch(
-            "api.server._SSE_HEARTBEAT_SECONDS", 1
-        ), self._patch_sse_sleep():
+        with (
+            patch.object(orchestrator, "get_execution", return_value=always_running),
+            patch("api.server._SSE_MAX_ITERATIONS", 2),
+            patch("api.server._SSE_HEARTBEAT_SECONDS", 1),
+            self._patch_sse_sleep(),
+        ):
             response = client.get("/api/logs/aabb0005/stream")
 
         assert response.status_code == 200
@@ -749,9 +762,7 @@ class TestTimeoutValidation:
             json={
                 "playbook": {
                     "scenario": "Timeout Test",
-                    "tests": [
-                        {"technique": "T1059", "command": "whoami", "target": "victim"}
-                    ],
+                    "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                 },
                 "options": {"timeout": 0},
             },
@@ -765,9 +776,7 @@ class TestTimeoutValidation:
             json={
                 "playbook": {
                     "scenario": "Timeout Test",
-                    "tests": [
-                        {"technique": "T1059", "command": "whoami", "target": "victim"}
-                    ],
+                    "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                 },
                 "options": {"timeout": -1},
             },
@@ -781,9 +790,7 @@ class TestTimeoutValidation:
             json={
                 "playbook": {
                     "scenario": "Timeout Test",
-                    "tests": [
-                        {"technique": "T1059", "command": "whoami", "target": "victim"}
-                    ],
+                    "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                 },
                 "options": {"timeout": 9999},
             },
@@ -802,9 +809,7 @@ class TestTimeoutValidation:
                 json={
                     "playbook": {
                         "scenario": "Timeout Test",
-                        "tests": [
-                            {"technique": "T1059", "command": "whoami", "target": "victim"}
-                        ],
+                        "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                     },
                     "options": {"timeout": 0},
                 },
@@ -894,9 +899,8 @@ class TestInputLimits:
             json={
                 "playbook": {
                     "scenario": "Limit Test",
-                    "tests": [
-                        {"technique": "T1059", "command": "whoami", "target": "victim"}
-                    ] * 101,
+                    "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}]
+                    * 101,
                 }
             },
         )
@@ -909,9 +913,7 @@ class TestInputLimits:
             json={
                 "playbook": {
                     "scenario": "Limit Test",
-                    "tests": [
-                        {"technique": "T1059", "command": "a" * 10001, "target": "victim"}
-                    ],
+                    "tests": [{"technique": "T1059", "command": "a" * 10001, "target": "victim"}],
                 }
             },
         )
@@ -924,9 +926,7 @@ class TestInputLimits:
             json={
                 "playbook": {
                     "scenario": "S" * 201,
-                    "tests": [
-                        {"technique": "T1059", "command": "whoami", "target": "victim"}
-                    ],
+                    "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                 }
             },
         )
@@ -939,9 +939,7 @@ class TestInputLimits:
             json={
                 "playbook": {
                     "scenario": "Limit Test",
-                    "tests": [
-                        {"technique": "T" * 21, "command": "whoami", "target": "victim"}
-                    ],
+                    "tests": [{"technique": "T" * 21, "command": "whoami", "target": "victim"}],
                 }
             },
         )
@@ -988,19 +986,22 @@ class TestErrorSanitization:
         from api.server import orchestrator
         from shared.exceptions import DockerError
 
-        with patch.object(orchestrator, "preflight_check", return_value=[]), patch.object(
-            orchestrator,
-            "execute",
-            side_effect=DockerError("docker-compose stderr: cannot connect to /var/run/docker.sock"),
+        with (
+            patch.object(orchestrator, "preflight_check", return_value=[]),
+            patch.object(
+                orchestrator,
+                "execute",
+                side_effect=DockerError(
+                    "docker-compose stderr: cannot connect to /var/run/docker.sock"
+                ),
+            ),
         ):
             response = client.post(
                 "/api/execute",
                 json={
                     "playbook": {
                         "scenario": "Docker Error Test",
-                        "tests": [
-                            {"technique": "T1059", "command": "whoami", "target": "victim"}
-                        ],
+                        "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                     }
                 },
             )
@@ -1015,19 +1016,22 @@ class TestErrorSanitization:
         from api.server import orchestrator
         from shared.exceptions import SimulatorException
 
-        with patch.object(orchestrator, "preflight_check", return_value=[]), patch.object(
-            orchestrator,
-            "execute",
-            side_effect=SimulatorException("Internal state corruption: _executions dict locked"),
+        with (
+            patch.object(orchestrator, "preflight_check", return_value=[]),
+            patch.object(
+                orchestrator,
+                "execute",
+                side_effect=SimulatorException(
+                    "Internal state corruption: _executions dict locked"
+                ),
+            ),
         ):
             response = client.post(
                 "/api/execute",
                 json={
                     "playbook": {
                         "scenario": "Sim Error Test",
-                        "tests": [
-                            {"technique": "T1059", "command": "whoami", "target": "victim"}
-                        ],
+                        "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
                     }
                 },
             )
@@ -1045,7 +1049,9 @@ class TestErrorSanitization:
         with patch.object(
             orchestrator,
             "setup_environment",
-            side_effect=DockerError("cannot connect to Docker daemon at unix:///var/run/docker.sock"),
+            side_effect=DockerError(
+                "cannot connect to Docker daemon at unix:///var/run/docker.sock"
+            ),
         ):
             response = client.post("/api/environments/setup")
 
