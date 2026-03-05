@@ -29,7 +29,7 @@ DEFAULT_MODELS = {
     "ollama": "qwen2.5:14b",
     "groq":   "llama-3.3-70b-versatile",
 }
-DEFAULT_OLLAMA_HOST = "http://192.168.0.23:11434"
+DEFAULT_OLLAMA_HOST = "http://223.195.33.105:11434"
 
 # ── TTP 선별 (RAG) ────────────────────────────────────────────────────────────
 
@@ -160,7 +160,7 @@ class ScenarioGenerator:
             raise GenerationError(
                 f"Ollama 서버({host})에 연결할 수 없습니다: {e}\n"
                 f"  내부망: http://192.168.0.23:11434\n"
-                f"  외부망: http://223.195.58.36:11434"
+                f"  외부망: http://223.195.33.105:11434"
             ) from e
 
         if self.ollama_model not in models:
