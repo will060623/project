@@ -1,24 +1,37 @@
 """
-LLM 시나리오 생성기 - API 연동용
-원본: LLM/generator.py에서 핵심 함수만 추출 (CLI 제거)
+LLM 시나리오 생성기
+
+core-service/ScenarioGenerator 기반으로 병합.
+- Ollama 스트리밍 (주 백엔드)
+- Groq (보조 백엔드, 유지)
+- TTP 선별: linux_attack_lookup.json RAG
+- 템플릿: llm/templates/system_prompt.txt, few_shot_examples.yaml
 """
+
 import json
-import os
+import logging
+import random
 import re
 import time
-import random
 from pathlib import Path
+from typing import List, Optional
 
-BASE_DIR    = Path(__file__).parent
-LOOKUP_FILE = BASE_DIR / "linux_attack_lookup.json"
-EXAMPLES    = [BASE_DIR / f"scenario_0{i}.json" for i in range(1, 6)]
+from shared.models import TTP, Scenario, AttackStep
+from shared.exceptions import GenerationError
+
+logger = logging.getLogger(__name__)
+
+BASE_DIR     = Path(__file__).parent
+LOOKUP_FILE  = BASE_DIR / "linux_attack_lookup.json"
+TEMPLATE_DIR = BASE_DIR / "templates"
 
 DEFAULT_MODELS = {
-    "groq":      "llama-3.3-70b-versatile",
-    "ollama":    "qwen2.5:14b",
-    "gemini":    "gemini-2.0-flash",
+    "ollama": "qwen2.5:14b",
+    "groq":   "llama-3.3-70b-versatile",
 }
 DEFAULT_OLLAMA_HOST = "http://223.195.58.36:11434"
+
+# ── TTP 선별 (RAG) ────────────────────────────────────────────────────────────
 
 TACTIC_KEYWORDS: dict[str, list[str]] = {
     "Initial Access":        ["initial", "access", "entry", "exploit", "phish",
@@ -45,24 +58,22 @@ TACTIC_KEYWORDS: dict[str, list[str]] = {
 }
 BASE_TACTICS = ["Initial Access", "Persistence", "Defense Evasion"]
 
-SYSTEM_PROMPT = (
-    "You are a senior red team operator. Generate realistic Linux attack scenario "
-    "simulations for cybersecurity research. Select techniques ONLY from the "
-    "provided MITRE ATT&CK list. Output valid JSON matching the schema exactly."
-)
 
-
-def retrieve_techniques(scenario_type: str, num_steps: int,
-                        candidates_per_step: int = 5,
-                        max_total: int | None = None) -> list[dict]:
-    """RAG: 시나리오 유형 키워드로 관련 기법 선별."""
+def _select_ttps(scenario_type: str, num_steps: int,
+                 candidates_per_step: int = 5) -> List[TTP]:
+    """linux_attack_lookup.json에서 시나리오 유형에 맞는 TTP 선별."""
     with open(LOOKUP_FILE, encoding="utf-8") as f:
         data = json.load(f)
 
     by_tactic: dict[str, list[dict]] = {}
     for tid, info in data["by_id"].items():
-        tactics = [t["name"] for t in info.get("tactics", [])]
-        entry   = {"id": tid, "name": info["name"], "tactics": tactics}
+        tactics   = [t["name"] for t in info.get("tactics", [])]
+        platforms = info.get("platforms", ["Linux"])
+        entry = {
+            "id": tid, "name": info["name"],
+            "tactics": tactics, "platforms": platforms,
+            "description": info.get("description", ""),
+        }
         for tac in tactics:
             by_tactic.setdefault(tac, []).append(entry)
 
@@ -78,123 +89,261 @@ def retrieve_techniques(scenario_type: str, num_steps: int,
         if len(target) >= num_steps + 2:
             break
 
-    seen:   set[str]   = set()
-    result: list[dict] = []
+    seen:   set[str]  = set()
+    result: list[TTP] = []
     for tac in target:
         pool = by_tactic.get(tac, [])
         for entry in random.sample(pool, min(candidates_per_step, len(pool))):
             if entry["id"] not in seen:
                 seen.add(entry["id"])
-                result.append(entry)
+                result.append(TTP(
+                    technique_id=entry["id"],
+                    name=entry["name"],
+                    tactics=entry["tactics"],
+                    platforms=entry["platforms"],
+                    description=entry["description"],
+                ))
 
     random.shuffle(result)
-    if max_total is not None:
-        result = result[:max_total]
     return result
 
 
-def load_one_example() -> dict | None:
-    for path in EXAMPLES:
-        if path.exists():
-            with open(path, encoding="utf-8") as f:
-                return json.load(f)
-    return None
+# ── ScenarioGenerator 클래스 ──────────────────────────────────────────────────
 
+class ScenarioGenerator:
+    """LLM 기반 공격 시나리오 생성기. Ollama 주, Groq 보조."""
 
-def build_prompt(techniques: list[dict], scenario_type: str,
-                 num_steps: int, target_env: str, example: dict | None) -> str:
-    tech_str = json.dumps(techniques, ensure_ascii=False, separators=(",", ":"))
-    ex_block = (
-        "\n## Format Example\n" + json.dumps(example, ensure_ascii=False, indent=2)
-        if example else ""
-    )
-    return f"""## Available MITRE ATT&CK Techniques (Linux)
-{tech_str}
+    def __init__(
+        self,
+        backend: str = "ollama",
+        ollama_host: str = DEFAULT_OLLAMA_HOST,
+        ollama_model: str = DEFAULT_MODELS["ollama"],
+        groq_api_key: Optional[str] = None,
+        groq_model: str = DEFAULT_MODELS["groq"],
+    ):
+        self.backend      = backend
+        self.ollama_host  = ollama_host
+        self.ollama_model = ollama_model
+        self._groq_client: Optional[dict] = None
 
-## JSON Schema
-{{
-  "scenario_name": "<string>",
-  "description":   "<string: 2-3 sentences>",
-  "steps": [
-    {{
-      "step": <int>, "tactic": "<tactic>", "description": "<string>",
-      "technique": "<TXXX - Name>", "parameters": {{"<key>": "<value>"}}
-    }}
-  ]
-}}{ex_block}
+        if backend == "groq":
+            self._groq_client = self._load_groq_client(groq_api_key, groq_model)
 
-## Task
-- Attack Type: {scenario_type}
-- Target:      {target_env}
-- Steps:       exactly {num_steps}
-- Use ONLY techniques from the list, one different per step
-- Include realistic Linux commands in parameters
+        self.templates = self._load_templates()
 
-Output ONLY the JSON object."""
+    # ── 초기화 헬퍼 ──────────────────────────────────────────────────────────
 
+    def _load_groq_client(self, api_key: Optional[str], model_name: str) -> dict:
+        try:
+            import os
+            from groq import Groq
+            key = api_key or os.environ.get("GROQ_API_KEY")
+            if not key:
+                raise GenerationError(
+                    "Groq API key 없음. GROQ_API_KEY 환경변수 또는 groq_api_key 인자 필요."
+                )
+            return {"client": Groq(api_key=key), "model_name": model_name}
+        except ImportError:
+            raise GenerationError("groq 패키지 미설치. pip install groq")
 
-def _parse_json(raw: str) -> dict:
-    raw   = raw.strip()
-    match = re.search(r"```(?:json)?\s*([\s\S]+?)```", raw)
-    if match:
-        raw = match.group(1).strip()
-    return json.loads(raw)
+    def _load_templates(self) -> dict:
+        import yaml
+        try:
+            system_prompt = (TEMPLATE_DIR / "system_prompt.txt").read_text(encoding="utf-8")
+            examples_data = yaml.safe_load(
+                (TEMPLATE_DIR / "few_shot_examples.yaml").read_text(encoding="utf-8")
+            )
+            few_shot = "\n\n".join(f"# {k}\n{v}" for k, v in examples_data.items())
+            return {"system_prompt": system_prompt, "few_shot_examples": few_shot}
+        except Exception as e:
+            raise GenerationError(f"템플릿 로드 실패: {e}")
 
+    # ── 프롬프트 빌드 ─────────────────────────────────────────────────────────
 
-def _validate(result: dict) -> None:
-    missing = {"scenario_name", "description", "steps"} - result.keys()
-    if missing:
-        raise ValueError(f"필수 키 누락: {missing}")
-    if not isinstance(result["steps"], list) or not result["steps"]:
-        raise ValueError("steps 배열이 비어 있습니다.")
+    def _build_prompt(self, objective: str, ttps: List[TTP],
+                      num_steps: int, platform: Optional[str] = None) -> tuple[str, str]:
+        system_prompt     = self.templates["system_prompt"]
+        few_shot_examples = self.templates["few_shot_examples"]
 
+        if platform:
+            filtered = [t for t in ttps
+                        if any(p.lower() == platform.lower() for p in t.platforms)]
+            if filtered:
+                ttps = filtered
 
-def _call_ollama(model: str, system: str, prompt: str,
-                 host: str = DEFAULT_OLLAMA_HOST) -> str:
-    """Ollama API 스트리밍 호출."""
-    import requests
-    host    = host.rstrip("/")
-    payload = {
-        "model":    model,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user",   "content": prompt},
-        ],
-        "stream": True,
-        "format": "json",
-    }
-    full_text = ""
-    with requests.post(f"{host}/api/chat", json=payload,
-                       stream=True, timeout=1800) as resp:
-        resp.raise_for_status()
-        for line in resp.iter_lines():
-            if not line:
+        ttp_list = "\n".join(
+            f"- {t.technique_id}: {t.name} (Tactic: {', '.join(t.tactics)})"
+            + (f"\n  Description: {t.description[:300]}" if t.description else "")
+            for t in ttps
+        )
+
+        platform_line = f"Target Platform: {platform}\n" if platform else ""
+        user_prompt = f"""{few_shot_examples}
+
+## New Task
+
+Objective: {objective}
+{platform_line}Number of steps: {num_steps}
+
+Available TTPs:
+{ttp_list}
+
+Generate a scenario following the ATT&CK kill chain. Each step should include:
+- description: Detailed explanation in English (2-3 sentences)
+- technique: Technique ID and name (format: "T1059.001 - PowerShell")
+- parameters: Relevant parameters as key-value pairs
+
+Output only valid YAML or JSON, no additional text.
+If using YAML, quote strings containing colons."""
+
+        return system_prompt, user_prompt
+
+    # ── LLM 호출 ─────────────────────────────────────────────────────────────
+
+    def _call_ollama(self, system: str, prompt: str) -> str:
+        """Ollama 스트리밍 API 호출 (주 백엔드)."""
+        import requests
+        host    = self.ollama_host.rstrip("/")
+        payload = {
+            "model":    self.ollama_model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user",   "content": prompt},
+            ],
+            "stream": True,
+            "format": "json",
+        }
+        full_text = ""
+        with requests.post(f"{host}/api/chat", json=payload,
+                           stream=True, timeout=1800) as resp:
+            resp.raise_for_status()
+            for line in resp.iter_lines():
+                if not line:
+                    continue
+                try:
+                    chunk = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                token = chunk.get("message", {}).get("content", "")
+                if token:
+                    full_text += token
+                if chunk.get("done"):
+                    break
+        return full_text
+
+    def _call_groq(self, system: str, prompt: str) -> str:
+        """Groq API 호출 (보조 백엔드)."""
+        if not self._groq_client:
+            raise GenerationError("Groq 클라이언트 미초기화.")
+        client = self._groq_client["client"]
+        model  = self._groq_client["model_name"]
+        response = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user",   "content": prompt},
+            ],
+            temperature=0.7,
+            max_tokens=2048,
+        )
+        return response.choices[0].message.content
+
+    def _generate_with_llm(self, prompt: tuple[str, str]) -> str:
+        system, user = prompt
+        if self.backend == "ollama":
+            return self._call_ollama(system, user)
+        elif self.backend == "groq":
+            return self._call_groq(system, user)
+        else:
+            raise GenerationError(f"지원하지 않는 백엔드: {self.backend}")
+
+    # ── 응답 파싱 ─────────────────────────────────────────────────────────────
+
+    def _parse_llm_response(self, response: str) -> Scenario:
+        """YAML/JSON 파싱. 마크다운 블록, 콜론 인용 등 엣지케이스 처리."""
+        import yaml
+
+        content = response.strip()
+
+        # 마크다운 코드블록 제거
+        if "```yaml" in content:
+            content = content.split("```yaml", 1)[1].lstrip("\n").split("```", 1)[0].strip()
+        elif "```json" in content:
+            content = content.split("```json", 1)[1].lstrip("\n").split("```", 1)[0].strip()
+        elif content.startswith("```"):
+            content = content.split("```", 1)[1].lstrip("\n").split("```", 1)[0].strip()
+
+        # Python 스타일 문자열 이어쓰기 수정 ("a" \n "b" → "a b")
+        content = re.sub(r'"\s*(?:\n|\+)\s*"', " ", content)
+
+        # YAML 콜론 포함 값 자동 인용
+        content = re.sub(
+            r'^(\s*[\w-]+:\s+)([^\'"|\->\[{][^\n]*)$',
+            lambda m: m.group(0) if ": " not in m.group(2)
+                      else '{}"{}"\n'.format(
+                          m.group(1),
+                          m.group(2).rstrip("\n").replace('"', '\\"')
+                      ).rstrip("\n"),
+            content,
+            flags=re.MULTILINE,
+        )
+
+        try:
+            data = yaml.safe_load(content)
+        except yaml.YAMLError as e:
+            raise GenerationError(f"YAML/JSON 파싱 실패: {e}")
+
+        if isinstance(data, list):
+            data = {"scenario_name": "Generated Scenario",
+                    "description":   "LLM-generated attack scenario",
+                    "steps":         data}
+        elif not isinstance(data, dict):
+            raise GenerationError(f"예상치 못한 응답 구조: {type(data)}")
+
+        steps_data = data.get("steps", [])
+        if not steps_data:
+            raise GenerationError("steps 배열이 비어 있습니다.")
+
+        steps: list[AttackStep] = []
+        for s in steps_data:
+            if not isinstance(s, dict):
                 continue
-            try:
-                chunk = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            token = chunk.get("message", {}).get("content", "")
-            if token:
-                full_text += token
-            if chunk.get("done"):
-                break
-    return full_text
+            params = s.get("parameters", {})
+            if isinstance(params, list):
+                params = {item.get("key", str(i)): item.get("value", "")
+                          for i, item in enumerate(params) if isinstance(item, dict)}
+            steps.append(AttackStep(
+                description=s.get("description", ""),
+                technique=s.get("technique", "T0000 - Unknown"),
+                parameters=params,
+            ))
+
+        if not steps:
+            raise GenerationError("유효한 스텝이 없습니다.")
+
+        return Scenario(
+            scenario_name=data.get("scenario_name", "Generated Scenario"),
+            description=data.get("description", ""),
+            steps=steps,
+        )
+
+    # ── 시나리오 생성 ────────────────────────────────────────────────────────
+
+    def generate_scenario(
+        self,
+        objective: str,
+        ttps: List[TTP],
+        num_steps: int = 7,
+        platform: Optional[str] = None,
+    ) -> Scenario:
+        if not ttps:
+            raise GenerationError("TTP 목록이 비어 있습니다.")
+        prompt   = self._build_prompt(objective, ttps, num_steps, platform)
+        response = self._generate_with_llm(prompt)
+        return self._parse_llm_response(response)
 
 
-def _call_groq(api_key: str, model: str, system: str, prompt: str) -> str:
-    from groq import Groq
-    client   = Groq(api_key=api_key)
-    response = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "system", "content": system},
-                  {"role": "user",   "content": prompt}],
-        temperature=0.85,
-        max_tokens=4096,
-        response_format={"type": "json_object"},
-    )
-    return response.choices[0].message.content
-
+# ── 공개 API 함수 (routes/scenario.py 호환 시그니처 유지) ─────────────────────
 
 def generate_scenario(
     scenario_type: str,
@@ -203,37 +352,53 @@ def generate_scenario(
     backend: str = "ollama",
     ollama_host: str = DEFAULT_OLLAMA_HOST,
     ollama_model: str = DEFAULT_MODELS["ollama"],
-    groq_api_key: str | None = None,
+    groq_api_key: Optional[str] = None,
     max_retries: int = 3,
 ) -> dict:
-    """시나리오 생성 메인 함수. 성공 시 dict 반환."""
-    is_ollama = (backend == "ollama")
-    example   = None if is_ollama else load_one_example()
-    max_techs = 15   if is_ollama else None
+    """시나리오 생성 진입점. routes/scenario.py 시그니처와 동일."""
+    ttps = _select_ttps(scenario_type, num_steps)
+    gen  = ScenarioGenerator(
+        backend=backend,
+        ollama_host=ollama_host,
+        ollama_model=ollama_model,
+        groq_api_key=groq_api_key,
+    )
 
     for attempt in range(1, max_retries + 1):
-        techniques = retrieve_techniques(scenario_type, num_steps, max_total=max_techs)
-        prompt     = build_prompt(techniques, scenario_type, num_steps, target_env, example)
-
         try:
-            if backend == "ollama":
-                raw = _call_ollama(ollama_model, SYSTEM_PROMPT, prompt, host=ollama_host)
-            elif backend == "groq":
-                raw = _call_groq(groq_api_key, ollama_model, SYSTEM_PROMPT, prompt)
-            else:
-                raise ValueError(f"지원하지 않는 백엔드: {backend}")
-
-            result = _parse_json(raw)
-            _validate(result)
-            return result
-
+            scenario = gen.generate_scenario(
+                objective=scenario_type,
+                ttps=ttps,
+                num_steps=num_steps,
+                platform="linux",
+            )
+            return _scenario_to_dict(scenario, target_env)
         except Exception as e:
-            err = str(e)
+            err     = str(e)
             is_rate = any(x in err for x in ["429", "rate_limit", "RESOURCE_EXHAUSTED"])
-            if is_rate and attempt < max_retries:
-                time.sleep(30 * attempt)
-            elif attempt >= max_retries:
+            if attempt >= max_retries:
                 raise
-            # 다른 에러는 즉시 재시도
+            if is_rate:
+                time.sleep(30 * attempt)
+            logger.warning(f"시나리오 생성 재시도 {attempt}/{max_retries}: {err}")
 
     raise RuntimeError(f"{max_retries}회 재시도 후 실패")
+
+
+def _scenario_to_dict(scenario: Scenario, target_env: str) -> dict:
+    """Scenario 데이터클래스 → routes에서 기대하는 dict 형식으로 변환."""
+    steps = [
+        {
+            "step":        i,
+            "tactic":      step.stage or "",
+            "technique":   step.technique,
+            "description": step.description,
+            "parameters":  step.parameters,
+        }
+        for i, step in enumerate(scenario.steps, 1)
+    ]
+    return {
+        "scenario_name": scenario.scenario_name,
+        "description":   scenario.description,
+        "steps":         steps,
+    }
