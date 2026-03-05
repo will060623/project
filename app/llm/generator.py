@@ -29,7 +29,7 @@ DEFAULT_MODELS = {
     "ollama": "qwen2.5:14b",
     "groq":   "llama-3.3-70b-versatile",
 }
-DEFAULT_OLLAMA_HOST = "http://223.195.58.36:11434"
+DEFAULT_OLLAMA_HOST = "http://192.168.0.23:11434"
 
 # ── TTP 선별 (RAG) ────────────────────────────────────────────────────────────
 
@@ -128,6 +128,8 @@ class ScenarioGenerator:
 
         if backend == "groq":
             self._groq_client = self._load_groq_client(groq_api_key, groq_model)
+        elif backend == "ollama":
+            self._check_ollama()
 
         self.templates = self._load_templates()
 
@@ -145,6 +147,29 @@ class ScenarioGenerator:
             return {"client": Groq(api_key=key), "model_name": model_name}
         except ImportError:
             raise GenerationError("groq 패키지 미설치. pip install groq")
+
+    def _check_ollama(self) -> None:
+        """Ollama 서버 연결 및 모델 존재 여부를 사전 확인."""
+        import requests
+        host = self.ollama_host.rstrip("/")
+        try:
+            resp = requests.get(f"{host}/api/tags", timeout=5)
+            resp.raise_for_status()
+            models = [m["name"] for m in resp.json().get("models", [])]
+        except Exception as e:
+            raise GenerationError(
+                f"Ollama 서버({host})에 연결할 수 없습니다: {e}\n"
+                f"  내부망: http://192.168.0.23:11434\n"
+                f"  외부망: http://223.195.58.36:11434"
+            ) from e
+
+        if self.ollama_model not in models:
+            raise GenerationError(
+                f"모델 '{self.ollama_model}'이 서버에 없습니다.\n"
+                f"  사용 가능한 모델: {', '.join(models) or '(없음)'}\n"
+                f"  모델 추가: ollama pull {self.ollama_model}"
+            )
+        logger.info(f"Ollama 연결 확인: {host}, 모델: {self.ollama_model}")
 
     def _load_templates(self) -> dict:
         import yaml
