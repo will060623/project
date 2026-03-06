@@ -1,10 +1,11 @@
 """DSL + 템플릿 매핑 결과를 Playbook IR(중간 표현)로 조립."""
-from datetime import datetime, timezone
-from typing import Dict, Any, List
 
+from datetime import datetime, timezone
+from typing import Any
+
+from ..config import DEFAULT_PLATFORM
 from .dsl_loader import load_dsl
 from .template_mapper import TemplateMapper
-from ..config import DEFAULT_PLATFORM
 
 
 class PlaybookAssembler:
@@ -13,9 +14,7 @@ class PlaybookAssembler:
     def __init__(self, mapper: TemplateMapper):
         self.mapper = mapper
 
-    def assemble(
-        self, dsl_path: str, platform: str = DEFAULT_PLATFORM
-    ) -> Dict[str, Any]:
+    def assemble(self, dsl_path: str, platform: str = DEFAULT_PLATFORM) -> dict[str, Any]:
         """DSL 파일로부터 Playbook IR을 생성.
 
         Args:

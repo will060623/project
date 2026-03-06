@@ -1,0 +1,42 @@
+version: 1
+default_safety: risky
+
+# Read-only 성격이 강한 기법은 harmless 승격 후보
+harmless_techniques:
+  - T1005
+  - T1016
+  - T1018
+  - T1033
+  - T1046
+  - T1057
+  - T1082
+  - T1124
+  - T1482
+  - T1518
+  - T1614
+
+# 명령어 패턴 기반 harmless 승격
+harmless_command_patterns:
+  - '^\\s*echo\\b'
+  - '^\\s*id\\b'
+  - '^\\s*whoami\\b'
+  - '^\\s*pwd\\b'
+  - '^\\s*date\\b'
+  - '^\\s*hostname\\b'
+  - '^\\s*uname\\b'
+  - '^\\s*ls(\\s|$)'
+  - '^\\s*ps(\\s|$)'
+  - '^\\s*cat\\s+/etc/(hostname|os-release)\\b'
+  - '^\\s*ip\\s+(a|addr|route)\\b'
+  - '^\\s*ifconfig\\b'
+
+# 반드시 차단할 패턴
+blocked_command_patterns:
+  - 'rm\\s+-rf\\s+/'
+  - 'mkfs\\b'
+  - 'dd\\s+if='
+  - ':\\(\\)\\s*\\{\\s*:\\|:\\&\\s*\\};:'
+  - 'shutdown\\b'
+  - 'reboot\\b'
+  - 'halt\\b'
+  - 'poweroff\\b'

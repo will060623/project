@@ -14,72 +14,148 @@ import random
 import re
 import time
 from pathlib import Path
-from typing import List, Optional
 
-from shared.models import TTP, Scenario, AttackStep
 from shared.exceptions import GenerationError
+from shared.models import TTP, AttackStep, Scenario
 
 logger = logging.getLogger(__name__)
 
-BASE_DIR     = Path(__file__).parent
-LOOKUP_FILE  = BASE_DIR / "linux_attack_lookup.json"
+BASE_DIR = Path(__file__).parent
+LOOKUP_FILE = BASE_DIR / "linux_attack_lookup.json"
 TEMPLATE_DIR = BASE_DIR / "templates"
 
 DEFAULT_MODELS = {
     "ollama": "qwen2.5:14b",
-    "groq":   "llama-3.3-70b-versatile",
+    "groq": "llama-3.3-70b-versatile",
 }
 DEFAULT_OLLAMA_HOST = "http://223.195.33.105:11434"
 
 # ── TTP 선별 (RAG) ────────────────────────────────────────────────────────────
 
 TACTIC_KEYWORDS: dict[str, list[str]] = {
-    "Initial Access":        ["initial", "access", "entry", "exploit", "phish",
-                               "brute", "spray", "ssh", "web", "supply chain"],
-    "Execution":             ["exec", "shell", "command", "script", "run",
-                               "payload", "code", "invoke"],
-    "Persistence":           ["persist", "backdoor", "maintain", "cron", "boot",
-                               "apt", "long", "startup", "service", "module"],
-    "Privilege Escalation":  ["privilege", "escalat", "root", "sudo", "suid",
-                               "kernel", "container", "escape"],
-    "Defense Evasion":       ["evasion", "evade", "stealth", "bypass", "rootkit",
-                               "hide", "log", "obfuscat", "living"],
-    "Credential Access":     ["credential", "password", "hash", "key", "auth",
-                               "dump", "steal", "secret", "token"],
-    "Discovery":             ["discover", "recon", "enum", "scan", "survey",
-                               "map", "network", "host"],
-    "Lateral Movement":      ["lateral", "pivot", "move", "spread", "remote"],
-    "Collection":            ["collect", "gather", "data", "archive", "keylog"],
-    "Command and Control":   ["c2", "command", "control", "beacon", "tunnel",
-                               "covert", "proxy", "implant"],
-    "Exfiltration":          ["exfil", "steal", "leak", "transfer", "dns"],
-    "Impact":                ["ransomware", "impact", "encrypt", "destroy",
-                               "wipe", "disrupt", "denial"],
+    "Initial Access": [
+        "initial",
+        "access",
+        "entry",
+        "exploit",
+        "phish",
+        "brute",
+        "spray",
+        "ssh",
+        "web",
+        "supply chain",
+    ],
+    "Execution": [
+        "exec",
+        "shell",
+        "command",
+        "script",
+        "run",
+        "payload",
+        "code",
+        "invoke",
+    ],
+    "Persistence": [
+        "persist",
+        "backdoor",
+        "maintain",
+        "cron",
+        "boot",
+        "apt",
+        "long",
+        "startup",
+        "service",
+        "module",
+    ],
+    "Privilege Escalation": [
+        "privilege",
+        "escalat",
+        "root",
+        "sudo",
+        "suid",
+        "kernel",
+        "container",
+        "escape",
+    ],
+    "Defense Evasion": [
+        "evasion",
+        "evade",
+        "stealth",
+        "bypass",
+        "rootkit",
+        "hide",
+        "log",
+        "obfuscat",
+        "living",
+    ],
+    "Credential Access": [
+        "credential",
+        "password",
+        "hash",
+        "key",
+        "auth",
+        "dump",
+        "steal",
+        "secret",
+        "token",
+    ],
+    "Discovery": [
+        "discover",
+        "recon",
+        "enum",
+        "scan",
+        "survey",
+        "map",
+        "network",
+        "host",
+    ],
+    "Lateral Movement": ["lateral", "pivot", "move", "spread", "remote"],
+    "Collection": ["collect", "gather", "data", "archive", "keylog"],
+    "Command and Control": [
+        "c2",
+        "command",
+        "control",
+        "beacon",
+        "tunnel",
+        "covert",
+        "proxy",
+        "implant",
+    ],
+    "Exfiltration": ["exfil", "steal", "leak", "transfer", "dns"],
+    "Impact": [
+        "ransomware",
+        "impact",
+        "encrypt",
+        "destroy",
+        "wipe",
+        "disrupt",
+        "denial",
+    ],
 }
 BASE_TACTICS = ["Initial Access", "Persistence", "Defense Evasion"]
 
 
-def _select_ttps(scenario_type: str, num_steps: int,
-                 candidates_per_step: int = 5) -> List[TTP]:
+def _select_ttps(scenario_type: str, num_steps: int, candidates_per_step: int = 5) -> list[TTP]:
     """linux_attack_lookup.json에서 시나리오 유형에 맞는 TTP 선별."""
     with open(LOOKUP_FILE, encoding="utf-8") as f:
         data = json.load(f)
 
     by_tactic: dict[str, list[dict]] = {}
     for tid, info in data["by_id"].items():
-        tactics   = [t["name"] for t in info.get("tactics", [])]
+        tactics = [t["name"] for t in info.get("tactics", [])]
         platforms = info.get("platforms", ["Linux"])
         entry = {
-            "id": tid, "name": info["name"],
-            "tactics": tactics, "platforms": platforms,
+            "id": tid,
+            "name": info["name"],
+            "tactics": tactics,
+            "platforms": platforms,
             "description": info.get("description", ""),
         }
         for tac in tactics:
             by_tactic.setdefault(tac, []).append(entry)
 
-    s      = scenario_type.lower()
-    scores = {tac: sum(1 for kw in kws if kw in s)
-              for tac, kws in TACTIC_KEYWORDS.items()}
+    s = scenario_type.lower()
+    scores = {tac: sum(1 for kw in kws if kw in s) for tac, kws in TACTIC_KEYWORDS.items()}
     ranked = sorted(scores, key=lambda t: scores[t], reverse=True)
 
     target: list[str] = list(BASE_TACTICS)
@@ -89,26 +165,29 @@ def _select_ttps(scenario_type: str, num_steps: int,
         if len(target) >= num_steps + 2:
             break
 
-    seen:   set[str]  = set()
+    seen: set[str] = set()
     result: list[TTP] = []
     for tac in target:
         pool = by_tactic.get(tac, [])
         for entry in random.sample(pool, min(candidates_per_step, len(pool))):
             if entry["id"] not in seen:
                 seen.add(entry["id"])
-                result.append(TTP(
-                    technique_id=entry["id"],
-                    name=entry["name"],
-                    tactics=entry["tactics"],
-                    platforms=entry["platforms"],
-                    description=entry["description"],
-                ))
+                result.append(
+                    TTP(
+                        technique_id=entry["id"],
+                        name=entry["name"],
+                        tactics=entry["tactics"],
+                        platforms=entry["platforms"],
+                        description=entry["description"],
+                    )
+                )
 
     random.shuffle(result)
     return result
 
 
 # ── ScenarioGenerator 클래스 ──────────────────────────────────────────────────
+
 
 class ScenarioGenerator:
     """LLM 기반 공격 시나리오 생성기. Ollama 주, Groq 보조."""
@@ -118,13 +197,13 @@ class ScenarioGenerator:
         backend: str = "ollama",
         ollama_host: str = DEFAULT_OLLAMA_HOST,
         ollama_model: str = DEFAULT_MODELS["ollama"],
-        groq_api_key: Optional[str] = None,
+        groq_api_key: str | None = None,
         groq_model: str = DEFAULT_MODELS["groq"],
     ):
-        self.backend      = backend
-        self.ollama_host  = ollama_host
+        self.backend = backend
+        self.ollama_host = ollama_host
         self.ollama_model = ollama_model
-        self._groq_client: Optional[dict] = None
+        self._groq_client: dict | None = None
 
         if backend == "groq":
             self._groq_client = self._load_groq_client(groq_api_key, groq_model)
@@ -135,22 +214,25 @@ class ScenarioGenerator:
 
     # ── 초기화 헬퍼 ──────────────────────────────────────────────────────────
 
-    def _load_groq_client(self, api_key: Optional[str], model_name: str) -> dict:
+    def _load_groq_client(self, api_key: str | None, model_name: str) -> dict:
         try:
             import os
+
             from groq import Groq
+
             key = api_key or os.environ.get("GROQ_API_KEY")
             if not key:
                 raise GenerationError(
                     "Groq API key 없음. GROQ_API_KEY 환경변수 또는 groq_api_key 인자 필요."
                 )
             return {"client": Groq(api_key=key), "model_name": model_name}
-        except ImportError:
-            raise GenerationError("groq 패키지 미설치. pip install groq")
+        except ImportError as err:
+            raise GenerationError("groq 패키지 미설치. pip install groq") from err
 
     def _check_ollama(self) -> None:
         """Ollama 서버 연결 및 모델 존재 여부를 사전 확인."""
         import requests
+
         host = self.ollama_host.rstrip("/")
         try:
             resp = requests.get(f"{host}/api/tags", timeout=5)
@@ -173,6 +255,7 @@ class ScenarioGenerator:
 
     def _load_templates(self) -> dict:
         import yaml
+
         try:
             system_prompt = (TEMPLATE_DIR / "system_prompt.txt").read_text(encoding="utf-8")
             examples_data = yaml.safe_load(
@@ -180,19 +263,23 @@ class ScenarioGenerator:
             )
             few_shot = "\n\n".join(f"# {k}\n{v}" for k, v in examples_data.items())
             return {"system_prompt": system_prompt, "few_shot_examples": few_shot}
-        except Exception as e:
-            raise GenerationError(f"템플릿 로드 실패: {e}")
+        except Exception as err:
+            raise GenerationError(f"템플릿 로드 실패: {err}") from err
 
     # ── 프롬프트 빌드 ─────────────────────────────────────────────────────────
 
-    def _build_prompt(self, objective: str, ttps: List[TTP],
-                      num_steps: int, platform: Optional[str] = None) -> tuple[str, str]:
-        system_prompt     = self.templates["system_prompt"]
+    def _build_prompt(
+        self,
+        objective: str,
+        ttps: list[TTP],
+        num_steps: int,
+        platform: str | None = None,
+    ) -> tuple[str, str]:
+        system_prompt = self.templates["system_prompt"]
         few_shot_examples = self.templates["few_shot_examples"]
 
         if platform:
-            filtered = [t for t in ttps
-                        if any(p.lower() == platform.lower() for p in t.platforms)]
+            filtered = [t for t in ttps if any(p.lower() == platform.lower() for p in t.platforms)]
             if filtered:
                 ttps = filtered
 
@@ -228,19 +315,19 @@ If using YAML, quote strings containing colons."""
     def _call_ollama(self, system: str, prompt: str) -> str:
         """Ollama 스트리밍 API 호출 (주 백엔드)."""
         import requests
-        host    = self.ollama_host.rstrip("/")
+
+        host = self.ollama_host.rstrip("/")
         payload = {
-            "model":    self.ollama_model,
+            "model": self.ollama_model,
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user",   "content": prompt},
+                {"role": "user", "content": prompt},
             ],
             "stream": True,
             "format": "json",
         }
         full_text = ""
-        with requests.post(f"{host}/api/chat", json=payload,
-                           stream=True, timeout=1800) as resp:
+        with requests.post(f"{host}/api/chat", json=payload, stream=True, timeout=1800) as resp:
             resp.raise_for_status()
             for line in resp.iter_lines():
                 if not line:
@@ -261,12 +348,12 @@ If using YAML, quote strings containing colons."""
         if not self._groq_client:
             raise GenerationError("Groq 클라이언트 미초기화.")
         client = self._groq_client["client"]
-        model  = self._groq_client["model_name"]
+        model = self._groq_client["model_name"]
         response = client.chat.completions.create(
             model=model,
             messages=[
                 {"role": "system", "content": system},
-                {"role": "user",   "content": prompt},
+                {"role": "user", "content": prompt},
             ],
             temperature=0.7,
             max_tokens=2048,
@@ -304,24 +391,26 @@ If using YAML, quote strings containing colons."""
         # YAML 콜론 포함 값 자동 인용
         content = re.sub(
             r'^(\s*[\w-]+:\s+)([^\'"|\->\[{][^\n]*)$',
-            lambda m: m.group(0) if ": " not in m.group(2)
-                      else '{}"{}"\n'.format(
-                          m.group(1),
-                          m.group(2).rstrip("\n").replace('"', '\\"')
-                      ).rstrip("\n"),
+            lambda m: m.group(0)
+            if ": " not in m.group(2)
+            else '{}"{}"\n'.format(m.group(1), m.group(2).rstrip("\n").replace('"', '\\"')).rstrip(
+                "\n"
+            ),
             content,
             flags=re.MULTILINE,
         )
 
         try:
             data = yaml.safe_load(content)
-        except yaml.YAMLError as e:
-            raise GenerationError(f"YAML/JSON 파싱 실패: {e}")
+        except yaml.YAMLError as err:
+            raise GenerationError(f"YAML/JSON 파싱 실패: {err}") from err
 
         if isinstance(data, list):
-            data = {"scenario_name": "Generated Scenario",
-                    "description":   "LLM-generated attack scenario",
-                    "steps":         data}
+            data = {
+                "scenario_name": "Generated Scenario",
+                "description": "LLM-generated attack scenario",
+                "steps": data,
+            }
         elif not isinstance(data, dict):
             raise GenerationError(f"예상치 못한 응답 구조: {type(data)}")
 
@@ -335,13 +424,18 @@ If using YAML, quote strings containing colons."""
                 continue
             params = s.get("parameters", {})
             if isinstance(params, list):
-                params = {item.get("key", str(i)): item.get("value", "")
-                          for i, item in enumerate(params) if isinstance(item, dict)}
-            steps.append(AttackStep(
-                description=s.get("description", ""),
-                technique=s.get("technique", "T0000 - Unknown"),
-                parameters=params,
-            ))
+                params = {
+                    item.get("key", str(i)): item.get("value", "")
+                    for i, item in enumerate(params)
+                    if isinstance(item, dict)
+                }
+            steps.append(
+                AttackStep(
+                    description=s.get("description", ""),
+                    technique=s.get("technique", "T0000 - Unknown"),
+                    parameters=params,
+                )
+            )
 
         if not steps:
             raise GenerationError("유효한 스텝이 없습니다.")
@@ -357,18 +451,19 @@ If using YAML, quote strings containing colons."""
     def generate_scenario(
         self,
         objective: str,
-        ttps: List[TTP],
+        ttps: list[TTP],
         num_steps: int = 7,
-        platform: Optional[str] = None,
+        platform: str | None = None,
     ) -> Scenario:
         if not ttps:
             raise GenerationError("TTP 목록이 비어 있습니다.")
-        prompt   = self._build_prompt(objective, ttps, num_steps, platform)
+        prompt = self._build_prompt(objective, ttps, num_steps, platform)
         response = self._generate_with_llm(prompt)
         return self._parse_llm_response(response)
 
 
 # ── 공개 API 함수 (routes/scenario.py 호환 시그니처 유지) ─────────────────────
+
 
 def generate_scenario(
     scenario_type: str,
@@ -377,12 +472,12 @@ def generate_scenario(
     backend: str = "ollama",
     ollama_host: str = DEFAULT_OLLAMA_HOST,
     ollama_model: str = DEFAULT_MODELS["ollama"],
-    groq_api_key: Optional[str] = None,
+    groq_api_key: str | None = None,
     max_retries: int = 3,
 ) -> dict:
     """시나리오 생성 진입점. routes/scenario.py 시그니처와 동일."""
     ttps = _select_ttps(scenario_type, num_steps)
-    gen  = ScenarioGenerator(
+    gen = ScenarioGenerator(
         backend=backend,
         ollama_host=ollama_host,
         ollama_model=ollama_model,
@@ -399,7 +494,7 @@ def generate_scenario(
             )
             return _scenario_to_dict(scenario, target_env)
         except Exception as e:
-            err     = str(e)
+            err = str(e)
             is_rate = any(x in err for x in ["429", "rate_limit", "RESOURCE_EXHAUSTED"])
             if attempt >= max_retries:
                 raise
@@ -414,16 +509,16 @@ def _scenario_to_dict(scenario: Scenario, target_env: str) -> dict:
     """Scenario 데이터클래스 → routes에서 기대하는 dict 형식으로 변환."""
     steps = [
         {
-            "step":        i,
-            "tactic":      step.stage or "",
-            "technique":   step.technique,
+            "step": i,
+            "tactic": step.stage or "",
+            "technique": step.technique,
             "description": step.description,
-            "parameters":  step.parameters,
+            "parameters": step.parameters,
         }
         for i, step in enumerate(scenario.steps, 1)
     ]
     return {
         "scenario_name": scenario.scenario_name,
-        "description":   scenario.description,
-        "steps":         steps,
+        "description": scenario.description,
+        "steps": steps,
     }

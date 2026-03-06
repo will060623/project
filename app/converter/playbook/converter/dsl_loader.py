@@ -2,14 +2,15 @@
 
 Scenario DSL v1.1 (scenario 키) 과 legacy (metadata 키) 양쪽을 지원.
 """
+
 import json
 import os
-from typing import Dict, Any
+from typing import Any
 
 import yaml
 
 
-def load_dsl(filepath: str) -> Dict[str, Any]:
+def load_dsl(filepath: str) -> dict[str, Any]:
     """DSL 파일을 로드하여 정규화된 구조를 반환.
 
     Args:
@@ -33,7 +34,7 @@ def load_dsl(filepath: str) -> Dict[str, Any]:
 
     ext = os.path.splitext(filepath)[1].lower()
 
-    with open(filepath, "r", encoding="utf-8") as f:
+    with open(filepath, encoding="utf-8") as f:
         if ext in (".yaml", ".yml"):
             data = yaml.safe_load(f)
         elif ext == ".json":
@@ -51,7 +52,7 @@ def load_dsl(filepath: str) -> Dict[str, Any]:
         return _parse_legacy(data)
 
 
-def _parse_v1(data: Dict[str, Any]) -> Dict[str, Any]:
+def _parse_v1(data: dict[str, Any]) -> dict[str, Any]:
     """Scenario DSL v1.1 형식 파싱."""
     scenario_block = data.get("scenario", {})
     attack_chain = data.get("attack_chain", [])
@@ -75,7 +76,7 @@ def _parse_v1(data: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _parse_legacy(data: Dict[str, Any]) -> Dict[str, Any]:
+def _parse_legacy(data: dict[str, Any]) -> dict[str, Any]:
     """Legacy 형식 파싱 (metadata + attack_chain)."""
     metadata = data.get("metadata", {})
     attack_chain = data.get("attack_chain", [])

@@ -1,0 +1,49 @@
+# pre-commit 설정 — 커밋 전 자동 검사
+# 설치: pip install pre-commit && pre-commit install
+# 수동 실행: pre-commit run --all-files
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.5.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+        args: ['--maxkb=1000']
+        exclude: ^app/converter/playbook/templates\.db$
+      - id: no-commit-to-branch
+        args: ['--branch', 'main']
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.4.4
+    hooks:
+      - id: ruff          # 린터
+        args: [--fix]
+      - id: ruff-format   # 포매터
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.15.0
+    hooks:
+      - id: mypy
+        name: mypy-core-api
+        args: [--config-file, pyproject.toml, core-service/src/api, shared]
+        files: ^(core-service/src/api/|core-service/tests/unit/test_api_server\.py|shared/)
+        pass_filenames: false
+        additional_dependencies:
+          - pydantic>=2.0.0
+      - id: mypy
+        name: mypy-execution-service
+        args: [--config-file, pyproject.toml, execution-service/src, shared]
+        files: ^execution-service/
+        pass_filenames: false
+        additional_dependencies:
+          - pydantic>=2.0.0
+
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args: ['--baseline', '.secrets.baseline']
+        exclude: ^(core-service/data/|execution-service/data/|execution-service/vm/|app/llm/|app/POSTGRES_SETUP\.md$|.*\.zip$)

@@ -1,5 +1,7 @@
 """공격 시뮬레이터 예외 계층."""
 
+# ruff: noqa: N818
+
 
 class SimulatorException(Exception):
     """시뮬레이터 기본 예외."""

@@ -1,0 +1,114 @@
+# ============================================================================
+# attack-simulator 통합 Docker Compose
+# ============================================================================
+# 현재 검증 기준:
+#   core-service(:5000) -> app FastAPI backend(:5001) -> dashboard(:8080)
+#
+# 사용법:
+#   docker-compose up -d
+#   docker-compose up -d backend-svc core-svc dashboard
+#   docker-compose down
+# ============================================================================
+
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: attack-sim-postgres
+    environment:
+      POSTGRES_DB: ${APP_DB_NAME:-attack_simulator}
+      POSTGRES_USER: ${APP_DB_USER:-simulator}
+      POSTGRES_PASSWORD: ${APP_DB_PASSWORD:-simulator123}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./app/sql/init_postgres.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${APP_DB_USER:-simulator} -d ${APP_DB_NAME:-attack_simulator}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - service-net
+
+  # ── Backend API (FastAPI, external :5001) ── 현재 통합 검증 경로
+  backend-svc:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    image: attack-sim/backend-svc:latest
+    container_name: backend-svc
+    ports:
+      - "${BACKEND_PORT:-5001}:8000"
+    volumes:
+      - ./app/data:/srv/app/data
+    environment:
+      - APP_DB_HOST=postgres
+      - APP_DB_PORT=5432
+      - APP_DB_NAME=${APP_DB_NAME:-attack_simulator}
+      - APP_DB_USER=${APP_DB_USER:-simulator}
+      - APP_DB_PASSWORD=${APP_DB_PASSWORD:-simulator123}
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+    depends_on:
+      - postgres
+    networks:
+      - service-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ── Core Service (Flask, :5000) ── app backend로 포워딩
+  core-svc:
+    build:
+      context: .
+      dockerfile: core-service/Dockerfile
+    image: attack-sim/core-svc:latest
+    container_name: core-svc
+    ports:
+      - "${CORE_SERVICE_PORT:-5000}:5000"
+    environment:
+      - CORE_APP_API_BASE=http://backend-svc:8000
+    depends_on:
+      - backend-svc
+    networks:
+      - service-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ── Dashboard (Flask, :8080) ── 공동 담당
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    image: attack-sim/dashboard:latest
+    container_name: dashboard
+    ports:
+      - "${DASHBOARD_PORT:-8080}:8080"
+    environment:
+      - CORE_SERVICE_URL=http://core-svc:5000
+      - EXECUTION_API_BASE=http://backend-svc:8000
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      - core-svc
+      - backend-svc
+    networks:
+      - service-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+# ── 서비스 간 통신 네트워크 ──
+networks:
+  service-net:
+    driver: bridge
+
+volumes:
+  postgres-data:

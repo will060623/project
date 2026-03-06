@@ -1,5 +1,6 @@
 """Playbook IR → PowerShell 스크립트 (.ps1) 변환."""
-from typing import Dict, Any
+
+from typing import Any
 
 from .base import BaseExporter
 
@@ -7,7 +8,7 @@ from .base import BaseExporter
 class PowerShellExporter(BaseExporter):
     """Playbook IR을 PowerShell 스크립트로 변환."""
 
-    def export(self, playbook_ir: Dict[str, Any]) -> str:
+    def export(self, playbook_ir: dict[str, Any]) -> str:
         lines = []
         name = playbook_ir["playbook_name"]
         total = playbook_ir["total_steps"]
@@ -15,14 +16,14 @@ class PowerShellExporter(BaseExporter):
         generated = playbook_ir["generated_at"]
 
         # 헤더
-        lines.append(f"# ============================================")
+        lines.append("# ============================================")
         lines.append(f"# Playbook: {name}")
         lines.append(f"# Severity: {severity}")
         lines.append(f"# Generated: {generated}")
         lines.append(f"# Platform: {playbook_ir['target_platform']}")
         lines.append(f"# Total Steps: {total}")
         lines.append(f"# Mapped: {playbook_ir['mapped_steps']}/{total}")
-        lines.append(f"# ============================================")
+        lines.append("# ============================================")
         lines.append("")
         lines.append("$ErrorActionPreference = 'Continue'")
         lines.append("")
@@ -44,17 +45,18 @@ class PowerShellExporter(BaseExporter):
             if step.get("test_name"):
                 lines.append(f"# Test: {step['test_name']}")
             if elevation:
-                lines.append(f"# ** Elevation Required **")
+                lines.append("# ** Elevation Required **")
             lines.append(f"# {'='*50}")
             lines.append("")
             lines.append(
-                f'Write-Host "[Step {step_num}/{total}] '
-                f'{tid} - {tname}" -ForegroundColor Cyan'
+                f'Write-Host "[Step {step_num}/{total}] ' f'{tid} - {tname}" -ForegroundColor Cyan'
             )
             lines.append("")
 
             if not step.get("mapped"):
-                lines.append(f"Write-Host '[UNMAPPED] 템플릿 없음 - 수동 실행 필요' -ForegroundColor Yellow")
+                lines.append(
+                    "Write-Host '[UNMAPPED] 템플릿 없음 - 수동 실행 필요' -ForegroundColor Yellow"
+                )
             else:
                 # executor가 powershell/command_prompt인 경우 직접 실행
                 if executor in ("powershell", "command_prompt"):
@@ -64,7 +66,7 @@ class PowerShellExporter(BaseExporter):
                             lines.append(cmd_line)
                 else:
                     lines.append(f"# Executor: {executor}")
-                    lines.append(f"# Command:")
+                    lines.append("# Command:")
                     for cmd_line in command.strip().split("\n"):
                         lines.append(f"#   {cmd_line.strip()}")
 

@@ -1,7 +1,8 @@
 """Unified MITRE ATT&CK technique lookup from pre-extracted JSON files."""
+
 import json
 import os
-from typing import Dict, List, Optional, Any
+from typing import Any
 
 DATA_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -15,7 +16,7 @@ LOOKUP_FILES = {
 class TechniqueLookup:
     """Loads and queries MITRE ATT&CK technique data from lightweight JSON files."""
 
-    def __init__(self, domains: Optional[List[str]] = None):
+    def __init__(self, domains: list[str] | None = None):
         """
         Args:
             domains: List of domains to load. Defaults to all available.
@@ -24,8 +25,8 @@ class TechniqueLookup:
         if domains is None:
             domains = list(LOOKUP_FILES.keys())
 
-        self._techniques: Dict[str, Any] = {}
-        self._sub_techniques: Dict[str, Any] = {}
+        self._techniques: dict[str, Any] = {}
+        self._sub_techniques: dict[str, Any] = {}
 
         for domain in domains:
             filename = LOOKUP_FILES.get(domain)
@@ -34,14 +35,14 @@ class TechniqueLookup:
             filepath = os.path.join(DATA_DIR, filename)
             if not os.path.exists(filepath):
                 continue
-            with open(filepath, "r", encoding="utf-8") as f:
+            with open(filepath, encoding="utf-8") as f:
                 data = json.load(f)
             for tid, entry in data.items():
                 self._techniques[tid] = entry
                 for sub_id, sub_entry in entry.get("sub_techniques", {}).items():
                     self._sub_techniques[sub_id] = sub_entry
 
-    def get(self, technique_id: str) -> Optional[Dict[str, Any]]:
+    def get(self, technique_id: str) -> dict[str, Any] | None:
         """Look up a technique or sub-technique by ID (e.g. T1055, T1055.011)."""
         if "." in technique_id:
             if technique_id in self._sub_techniques:
@@ -56,7 +57,7 @@ class TechniqueLookup:
         entry = self.get(technique_id)
         return entry["name"] if entry else ""
 
-    def get_tactics(self, technique_id: str) -> List[Dict[str, str]]:
+    def get_tactics(self, technique_id: str) -> list[dict[str, str]]:
         """Get all tactics for a technique. Returns list of {"id": ..., "name": ...}."""
         entry = self.get(technique_id)
         return entry["tactics"] if entry else []
@@ -71,7 +72,7 @@ class TechniqueLookup:
         tactics = self.get_tactics(technique_id)
         return tactics[0]["name"] if tactics else "Unknown"
 
-    def get_platforms(self, technique_id: str) -> List[str]:
+    def get_platforms(self, technique_id: str) -> list[str]:
         """Get platforms for a technique."""
         entry = self.get(technique_id)
         return entry.get("platforms", []) if entry else []
@@ -81,7 +82,7 @@ class TechniqueLookup:
         entry = self.get(technique_id)
         return entry.get("description", "") if entry else ""
 
-    def all_ids(self) -> List[str]:
+    def all_ids(self) -> list[str]:
         """Get all technique and sub-technique IDs sorted."""
         all_ids = list(self._techniques.keys()) + list(self._sub_techniques.keys())
         return sorted(all_ids)

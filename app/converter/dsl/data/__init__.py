@@ -2,4 +2,4 @@
 
 from .technique_lookup import TechniqueLookup
 
-__all__ = ['TechniqueLookup']
+__all__ = ["TechniqueLookup"]
