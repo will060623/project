@@ -167,9 +167,28 @@ vm-playbook-evidence: ## Week 7 VM 전용 Playbook(T1014) 실행 증적 수집
 	cd execution-service && bash scripts/collect_t1014_playbook_evidence.sh
 
 .PHONY: run-core
-run-core: ## Core Service 실행 (포트 5000) — TODO: Core 팀이 구현
-	@echo "Core Service 실행 명령어를 여기에 추가해주세요"
-	@echo "예: cd core-service && flask run --port 5000"
+run-core: ## Core Service 실행 (포트 5000)
+	cd core-service && CORE_APP_API_BASE=http://127.0.0.1:8000 $(PYTHON) -m flask --app src.api.server:app run --host 0.0.0.0 --port 5000
+
+.PHONY: run-app
+run-app: ## App 통합 FastAPI 실행 (포트 8000)
+	cd app && $(PYTHON) -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+.PHONY: openapi-app
+openapi-app: ## App FastAPI OpenAPI JSON 내보내기
+	cd app && $(PYTHON) scripts/export_openapi.py
+
+.PHONY: db-bootstrap
+db-bootstrap: ## App용 PostgreSQL 컨테이너 기동 + 스키마 초기화
+	bash app/scripts/postgres_bootstrap.sh
+
+.PHONY: db-bootstrap-seed
+db-bootstrap-seed: ## App용 PostgreSQL 기동 + 스키마 + MITRE technique 시드
+	bash app/scripts/postgres_bootstrap.sh --seed-mitre
+
+.PHONY: db-seed-mitre
+db-seed-mitre: ## mitre_techniques 시드만 재적재
+	$(PYTHON) app/scripts/seed_mitre_techniques.py
 
 .PHONY: run-dashboard
 run-dashboard: ## Dashboard 실행 (포트 8080)

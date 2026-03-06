@@ -50,6 +50,50 @@
     stepBody.appendChild(row);
   };
 
+  const addStepFromPayload = (payload) => {
+    addStep({
+      technique: payload.technique || payload.technique_id || payload.step_ref || "-",
+      status: payload.status || "unknown",
+      command: payload.command || "",
+    });
+  };
+
+  const handlePayloadEvent = (payload) => {
+    const kind = (payload && payload.type ? String(payload.type) : "").trim();
+    if (!kind) {
+      return;
+    }
+
+    if (kind === "step_result") {
+      addStepFromPayload(payload);
+      appendLog(`step: ${payload.technique_id || "-"} -> ${payload.status || "unknown"}`);
+      return;
+    }
+    if (kind === "done") {
+      appendLog(`done: ${JSON.stringify(payload.summary || {})}`);
+      if (statusEl) {
+        statusEl.className = "badge completed";
+        statusEl.textContent = "completed";
+      }
+      es.close();
+      return;
+    }
+    if (kind === "error") {
+      appendLog(`error: ${payload.message || payload.error || "unknown"}`);
+      if (statusEl) {
+        statusEl.className = "badge failed";
+        statusEl.textContent = "failed";
+      }
+      return;
+    }
+    if (kind === "end") {
+      appendLog("stream end");
+      es.close();
+      return;
+    }
+    appendLog(`${kind}: ${payload.message || payload.command || ""}`.trim());
+  };
+
   appendLog("SSE stream connected");
   const es = new EventSource(`/events/${encodeURIComponent(execId)}`);
 
@@ -84,5 +128,14 @@
 
   es.addEventListener("error", () => {
     appendLog("stream error");
+  });
+
+  es.addEventListener("message", (evt) => {
+    try {
+      const payload = JSON.parse(evt.data || "{}");
+      handlePayloadEvent(payload);
+    } catch (err) {
+      appendLog(`message parse error: ${String(err)}`);
+    }
   });
 })();

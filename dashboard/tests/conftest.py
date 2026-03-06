@@ -1,10 +1,19 @@
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-import app as dashboard_app
+_DASHBOARD_ROOT = Path(__file__).resolve().parents[1]
+_DASHBOARD_APP = _DASHBOARD_ROOT / "app.py"
+
+_spec = importlib.util.spec_from_file_location("dashboard_local_app", _DASHBOARD_APP)
+if _spec is None or _spec.loader is None:  # pragma: no cover - test boot guard
+    raise RuntimeError(f"cannot load dashboard app module from {_DASHBOARD_APP}")
+dashboard_app = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dashboard_app)
 
 if "boom_for_test" not in dashboard_app.app.view_functions:
 

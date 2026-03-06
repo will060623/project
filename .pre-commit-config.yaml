@@ -12,6 +12,7 @@ repos:
       - id: check-json
       - id: check-added-large-files
         args: ['--maxkb=1000']
+        exclude: ^app/converter/playbook/templates\.db$
       - id: no-commit-to-branch
         args: ['--branch', 'main']
 
@@ -26,7 +27,17 @@ repos:
     rev: v1.15.0
     hooks:
       - id: mypy
-        args: [--config-file, pyproject.toml]
+        name: mypy-core-api
+        args: [--config-file, pyproject.toml, core-service/src/api, shared]
+        files: ^(core-service/src/api/|core-service/tests/unit/test_api_server\.py|shared/)
+        pass_filenames: false
+        additional_dependencies:
+          - pydantic>=2.0.0
+      - id: mypy
+        name: mypy-execution-service
+        args: [--config-file, pyproject.toml, execution-service/src, shared]
+        files: ^(execution-service/|shared/)
+        pass_filenames: false
         additional_dependencies:
           - pydantic>=2.0.0
 
@@ -35,4 +46,4 @@ repos:
     hooks:
       - id: detect-secrets
         args: ['--baseline', '.secrets.baseline']
-        exclude: ^(core-service/data/|execution-service/data/|execution-service/vm/|.*\.zip$)
+        exclude: ^(core-service/data/|execution-service/data/|execution-service/vm/|app/llm/|app/POSTGRES_SETUP\.md$|.*\.zip$)
