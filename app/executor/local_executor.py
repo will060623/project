@@ -72,9 +72,7 @@ def _run_subprocess(
         return "failure", "", str(exc), -1
 
 
-def execute_playbook(
-    playbook_ir: dict[str, Any],
-) -> Generator[dict[str, Any], None, None]:
+def execute_playbook(playbook_ir: dict[str, Any]) -> Generator[dict[str, Any], None, None]:
     """
     플레이북 각 스텝을 순서대로 실행하고 결과를 yield.
     각 이벤트: {type, step_ref, technique_id, status, stdout, stderr, duration_ms, ...}
@@ -224,10 +222,7 @@ def execute_playbook(
         }
 
         if status in {"failure", "timeout", "blocked"} and on_fail == "stop":
-            yield {
-                "type": "abort",
-                "message": f"{step_ref} 실패로 실행 중단 (on_fail=stop)",
-            }
+            yield {"type": "abort", "message": f"{step_ref} 실패로 실행 중단 (on_fail=stop)"}
             break
 
     success = sum(1 for r in results if r["status"] == "success")

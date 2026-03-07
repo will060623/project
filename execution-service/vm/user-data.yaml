@@ -1,0 +1,96 @@
+#cloud-config
+# VM Victim 프로비저닝 — Docker Victim과 동일한 취약 환경 구성
+
+users:
+  - name: victim
+    plain_text_passwd: "password123"
+    lock_passwd: false
+    shell: /bin/bash
+    # Docker victim은 find/vim만 NOPASSWD이지만, VM은 insmod 등 커널 조작이 필요하므로 ALL
+    sudo: "ALL=(ALL) NOPASSWD: ALL"
+    groups: [sudo]
+
+ssh_pwauth: true
+
+packages:
+  - openssh-server
+  - apache2
+  - linux-headers-generic
+  - build-essential
+  - net-tools
+  - curl
+  - wget
+
+write_files:
+  # Hello World 커널 모듈 소스
+  - path: /opt/modules/hello.c
+    permissions: "0644"
+    content: |
+      #include <linux/init.h>
+      #include <linux/module.h>
+      #include <linux/kernel.h>
+
+      MODULE_LICENSE("GPL");
+      MODULE_AUTHOR("attack-simulator");
+      MODULE_DESCRIPTION("Simulated rootkit for T1014 testing");
+
+      static int __init hello_init(void) {
+          printk(KERN_INFO "simulated rootkit install\n");
+          return 0;
+      }
+
+      static void __exit hello_exit(void) {
+          printk(KERN_INFO "simulated rootkit removed\n");
+      }
+
+      module_init(hello_init);
+      module_exit(hello_exit);
+
+  # 커널 모듈 Makefile
+  - path: /opt/modules/Makefile
+    permissions: "0644"
+    content: |
+      obj-m += hello.o
+
+      KDIR := /lib/modules/$(shell uname -r)/build
+
+      all:
+      	$(MAKE) -C $(KDIR) M=$(PWD) modules
+
+      clean:
+      	$(MAKE) -C $(KDIR) M=$(PWD) clean
+
+  # 민감 파일 (T1005 Data from Local System)
+  # owner는 runcmd에서 설정 (write_files는 users보다 먼저 실행되므로)
+  - path: /home/victim/confidential/secrets.txt
+    permissions: "0600"
+    content: |
+      SECRET_API_KEY=sk-fake-1234567890abcdef
+      DB_PASSWORD=super_secret_db_pass
+      AWS_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE
+
+  # Apache 디렉토리 리스팅 활성화 (T1083)
+  - path: /etc/apache2/conf-available/directory-listing.conf
+    permissions: "0644"
+    content: |
+      <Directory /var/www/html>
+          Options +Indexes
+      </Directory>
+
+runcmd:
+  # SSH 설정 (T1078, T1110)
+  - sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
+  - sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
+  - systemctl restart sshd
+
+  # Apache 설정 (T1083 File Discovery용 디렉토리 리스팅)
+  - a2enconf directory-listing
+  - rm -f /var/www/html/index.html
+  - systemctl restart apache2
+
+  # 커널 모듈 빌드
+  - bash -c 'cd /opt/modules && make -C /lib/modules/$(uname -r)/build M=/opt/modules modules' || true
+
+  # 파일 소유권 설정
+  - chown -R victim:victim /home/victim/
+  - chown -R root:root /opt/modules/

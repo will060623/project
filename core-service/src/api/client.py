@@ -86,8 +86,7 @@ class AppExecutionClient:
                 self.start_stream(run_id, read_timeout=read_timeout)
             except Exception as exc:  # pragma: no cover - background logging path
                 logger.exception(
-                    "core_execution_stream_failed",
-                    extra={"run_id": run_id, "error": str(exc)},
+                    "core_execution_stream_failed", extra={"run_id": run_id, "error": str(exc)}
                 )
 
         thread = threading.Thread(

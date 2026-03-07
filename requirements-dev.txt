@@ -1,0 +1,22 @@
+# ============================================================================
+# attack-simulator 개발 도구 의존성
+# ============================================================================
+
+# Lint/Format
+ruff>=0.4.4
+
+# Git hooks
+pre-commit>=3.7.0
+detect-secrets>=1.5.0
+
+# Testing
+pytest==7.4.3
+pytest-asyncio>=0.23.0
+pytest-cov>=4.1.0
+pytest-timeout>=2.3.1
+pytest-xdist>=3.6.1
+pytest-rerunfailures>=14.0
+
+# Type checking
+mypy>=1.15.0
+pyright>=1.1.390

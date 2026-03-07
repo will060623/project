@@ -36,7 +36,7 @@ repos:
       - id: mypy
         name: mypy-execution-service
         args: [--config-file, pyproject.toml, execution-service/src, shared]
-        files: ^execution-service/
+        files: ^(execution-service/|shared/)
         pass_filenames: false
         additional_dependencies:
           - pydantic>=2.0.0

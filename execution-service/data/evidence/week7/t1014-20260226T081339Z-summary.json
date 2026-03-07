@@ -1,0 +1,16 @@
+{
+  "run_id": "t1014-20260226T081339Z",
+  "generated_at_utc": "20260226T081339Z",
+  "playbook": "/home/v4nity/attack-simulator/execution-service/data/playbooks/vm_kernel_rootkit_t1014.yaml",
+  "checks": {
+    "execution_status_success": false,
+    "all_steps_success": false,
+    "all_steps_t1014": false,
+    "step_count": 4
+  },
+  "artifacts": {
+    "result_json": "/home/v4nity/attack-simulator/execution-service/data/evidence/week7/t1014-20260226T081339Z-result.json",
+    "readiness_log": "/home/v4nity/attack-simulator/execution-service/data/evidence/week7/t1014-20260226T081339Z-readiness.log"
+  },
+  "overall_pass": false
+}

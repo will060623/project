@@ -1,0 +1,29 @@
+{
+  "run_id": "week7-20260226T072549Z",
+  "generated_at_utc": "20260226T072549Z",
+  "vm": {
+    "golden_image": "/home/v4nity/attack-simulator/execution-service/vm/victim-golden.qcow2",
+    "overlay_path": "/home/v4nity/attack-simulator/execution-service/vm/overlays/overlay-week7-20260226T072549Z.qcow2",
+    "accel_mode": "kvm:tcg",
+    "ssh_host": "127.0.0.1",
+    "ssh_port": 2222
+  },
+  "checks": {
+    "dev_kvm_access": true,
+    "ssh_ready": false,
+    "boot_seconds": -1,
+    "boot_lt_15s": false,
+    "insmod_hello_ko": false,
+    "dmesg_signature": false
+  },
+  "runtime": {
+    "qemu_exit_code": "1"
+  },
+  "artifacts": {
+    "readiness_log": "/home/v4nity/attack-simulator/execution-service/data/evidence/week7/week7-20260226T072549Z-readiness.log",
+    "qemu_img_log": "/home/v4nity/attack-simulator/execution-service/data/evidence/week7/week7-20260226T072549Z-qemu-img.log",
+    "qemu_log": "/home/v4nity/attack-simulator/execution-service/data/evidence/week7/week7-20260226T072549Z-qemu.log",
+    "ssh_log": "/home/v4nity/attack-simulator/execution-service/data/evidence/week7/week7-20260226T072549Z-ssh.log"
+  },
+  "overall_pass": false
+}

@@ -1,0 +1,714 @@
+{
+  "components": {
+    "schemas": {
+      "ExecuteRequest": {
+        "description": "POST /api/execute 요청 모델.",
+        "properties": {
+          "options": {
+            "$ref": "#/components/schemas/ExecutionOptions"
+          },
+          "playbook": {
+            "$ref": "#/components/schemas/Playbook"
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "요청 레벨 템플릿 변수 (Playbook 변수보다 우선)",
+            "title": "Variables",
+            "type": "object"
+          }
+        },
+        "required": [
+          "playbook"
+        ],
+        "title": "ExecuteRequest",
+        "type": "object"
+      },
+      "ExecutionMode": {
+        "description": "실행 환경 모드.",
+        "enum": [
+          "auto",
+          "docker",
+          "vm"
+        ],
+        "title": "ExecutionMode",
+        "type": "string"
+      },
+      "ExecutionOptions": {
+        "description": "실행 옵션.",
+        "properties": {
+          "cleanup": {
+            "default": true,
+            "description": "실행 후 환경 정리 여부",
+            "title": "Cleanup",
+            "type": "boolean"
+          },
+          "timeout": {
+            "default": 300,
+            "description": "전체 타임아웃(초)",
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Timeout",
+            "type": "integer"
+          }
+        },
+        "title": "ExecutionOptions",
+        "type": "object"
+      },
+      "ExecutionResult": {
+        "description": "전체 실행 결과.",
+        "properties": {
+          "exec_id": {
+            "title": "Exec Id",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExecutionStatus"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepResult"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "total_duration_seconds": {
+            "default": 0.0,
+            "title": "Total Duration Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "exec_id",
+          "scenario",
+          "status",
+          "started_at"
+        ],
+        "title": "ExecutionResult",
+        "type": "object"
+      },
+      "ExecutionStatus": {
+        "description": "실행 상태.",
+        "enum": [
+          "pending",
+          "queued",
+          "running",
+          "success",
+          "completed",
+          "failed",
+          "blocked",
+          "timeout",
+          "cancelled"
+        ],
+        "title": "ExecutionStatus",
+        "type": "string"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Playbook": {
+        "description": "공격 시나리오 Playbook.",
+        "properties": {
+          "scenario": {
+            "description": "시나리오 이름",
+            "maxLength": 200,
+            "title": "Scenario",
+            "type": "string"
+          },
+          "tests": {
+            "description": "공격 단계 목록",
+            "items": {
+              "$ref": "#/components/schemas/TestStep"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Tests",
+            "type": "array"
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Playbook 레벨 템플릿 변수 (기본 환경 변수를 덮어씀)",
+            "title": "Variables",
+            "type": "object"
+          }
+        },
+        "required": [
+          "scenario",
+          "tests"
+        ],
+        "title": "Playbook",
+        "type": "object"
+      },
+      "StepResult": {
+        "description": "개별 단계 실행 결과.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "default": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "execution_mode": {
+            "$ref": "#/components/schemas/ExecutionMode"
+          },
+          "output": {
+            "default": "",
+            "title": "Output",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExecutionStatus"
+          },
+          "technique": {
+            "title": "Technique",
+            "type": "string"
+          }
+        },
+        "required": [
+          "technique",
+          "command",
+          "execution_mode",
+          "status"
+        ],
+        "title": "StepResult",
+        "type": "object"
+      },
+      "TestStep": {
+        "description": "Playbook 내 개별 공격 단계.",
+        "properties": {
+          "command": {
+            "description": "실행할 명령어",
+            "maxLength": 10000,
+            "title": "Command",
+            "type": "string"
+          },
+          "execution_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExecutionMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "실행 모드 (미지정 시 자동 선택)"
+          },
+          "executor": {
+            "default": "bash",
+            "description": "실행기 타입 (bash, python 등)",
+            "title": "Executor",
+            "type": "string"
+          },
+          "expected_output": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "출력 검증 정규식 패턴 (exit 0이어도 매칭 안 되면 FAILED)",
+            "title": "Expected Output"
+          },
+          "target": {
+            "default": "victim",
+            "description": "공격 대상 (victim, attacker)",
+            "enum": [
+              "victim",
+              "attacker"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "technique": {
+            "description": "MITRE ATT&CK Technique ID (예: T1059.001)",
+            "maxLength": 20,
+            "title": "Technique",
+            "type": "string"
+          }
+        },
+        "required": [
+          "technique",
+          "command"
+        ],
+        "title": "TestStep",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "MITRE ATT&CK 기반 공격 시나리오 실행 서비스",
+    "title": "Attack Simulator - Execution Service",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/environments": {
+      "get": {
+        "description": "사용 가능한 환경 목록을 조회한다.",
+        "operationId": "list_environments_api_environments_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Environments Api Environments Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Environments"
+      }
+    },
+    "/api/environments/setup": {
+      "post": {
+        "description": "Docker 실행 환경을 생성/시작한다 (오케스트레이터 경유).",
+        "operationId": "setup_environment_api_environments_setup_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Setup Environment Api Environments Setup Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Setup Environment"
+      }
+    },
+    "/api/environments/{env_id}": {
+      "delete": {
+        "description": "환경을 삭제/정리한다 (오케스트레이터 경유).",
+        "operationId": "teardown_environment_api_environments__env_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "env_id",
+            "required": true,
+            "schema": {
+              "title": "Env Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Teardown Environment Api Environments  Env Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Teardown Environment"
+      }
+    },
+    "/api/execute": {
+      "post": {
+        "description": "Playbook을 실행한다.",
+        "operationId": "execute_api_execute_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecuteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute"
+      }
+    },
+    "/api/executions": {
+      "get": {
+        "description": "실행 이력 목록을 조회한다 (페이지네이션 + 상태 필터).",
+        "operationId": "list_executions_api_executions_get",
+        "parameters": [
+          {
+            "description": "상태 필터 (pending, queued, running, success, completed, failed, blocked, timeout, cancelled)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "상태 필터 (pending, queued, running, success, completed, failed, blocked, timeout, cancelled)",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "페이지 오프셋",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "페이지 오프셋",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "페이지 크기",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "페이지 크기",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Executions Api Executions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Executions"
+      }
+    },
+    "/api/executions/{exec_id}": {
+      "delete": {
+        "description": "실행을 중단한다.",
+        "operationId": "cancel_execution_api_executions__exec_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exec_id",
+            "required": true,
+            "schema": {
+              "title": "Exec Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Execution Api Executions  Exec Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Execution"
+      }
+    },
+    "/api/logs/{exec_id}": {
+      "get": {
+        "description": "실행 로그를 조회한다.",
+        "operationId": "get_logs_api_logs__exec_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exec_id",
+            "required": true,
+            "schema": {
+              "title": "Exec Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Logs Api Logs  Exec Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Logs"
+      }
+    },
+    "/api/logs/{exec_id}/stream": {
+      "get": {
+        "description": "실행 로그를 SSE로 실시간 스트리밍한다.",
+        "operationId": "stream_logs_api_logs__exec_id__stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exec_id",
+            "required": true,
+            "schema": {
+              "title": "Exec Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Logs"
+      }
+    },
+    "/api/status/{exec_id}": {
+      "get": {
+        "description": "실행 상태를 조회한다.",
+        "operationId": "get_status_api_status__exec_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exec_id",
+            "required": true,
+            "schema": {
+              "title": "Exec Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Status"
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "서비스 상태 확인.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Health Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    }
+  }
+}

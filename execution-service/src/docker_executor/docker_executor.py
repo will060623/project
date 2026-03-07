@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 import threading
 import time
@@ -49,6 +50,15 @@ class DockerExecutor:
             return True
         except docker.errors.NotFound:
             return False
+
+    def validate_runtime_readiness(self) -> None:
+        """Docker 실행에 필요한 런타임 준비 상태를 점검한다."""
+        if shutil.which("docker-compose") is None:
+            raise DockerError("docker-compose 바이너리를 찾을 수 없음")
+        try:
+            self._client.ping()
+        except docker.errors.DockerException as e:
+            raise DockerError(f"Docker 데몬에 연결할 수 없음: {e}") from e
 
     def start_environment(self) -> None:
         """docker-compose up -d로 환경을 시작."""

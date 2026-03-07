@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Execution {{ exec_id }}{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="row-between">
+    <h1>실행 상세</h1>
+    <div class="inline-form">
+      {% if can_cancel %}
+      <form method="post" action="{{ url_for('cancel_execution', exec_id=exec_id) }}">
+        <button class="btn small danger" type="submit">취소</button>
+      </form>
+      {% endif %}
+      <a class="btn ghost" href="{{ url_for('executions') }}">목록으로</a>
+    </div>
+  </div>
+
+  {% if error %}
+    <p class="text-error">{{ error }}</p>
+  {% elif execution %}
+    <div class="grid two">
+      <div>
+        <div class="metric-row"><span class="metric-label">exec_id</span><span class="mono">{{ execution.exec_id }}</span></div>
+        <div class="metric-row"><span class="metric-label">scenario</span><span>{{ execution.scenario }}</span></div>
+        <div class="metric-row"><span class="metric-label">status</span><span id="status-badge" class="badge {{ execution.status }}">{{ execution.status }}</span></div>
+      </div>
+      <div>
+        <div class="metric-row"><span class="metric-label">started_at</span><span class="mono">{{ execution.started_at }}</span></div>
+        <div class="metric-row"><span class="metric-label">finished_at</span><span class="mono">{{ execution.finished_at or "-" }}</span></div>
+        <div class="metric-row"><span class="metric-label">duration</span><span>{{ execution.total_duration_seconds }}</span></div>
+      </div>
+    </div>
+
+    <h2>Step Results</h2>
+    <div class="table-wrap">
+      <table id="step-table">
+        <thead>
+        <tr>
+          <th>#</th>
+          <th>technique</th>
+          <th>status</th>
+          <th>command</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for step in execution.steps %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td>{{ step.technique }}</td>
+            <td><span class="badge {{ step.status }}">{{ step.status }}</span></td>
+            <td><code class="mono">{{ step.command }}</code></td>
+          </tr>
+        {% else %}
+          <tr><td colspan="4">아직 step 결과가 없습니다.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Live Stream</h2>
+    <pre id="sse-log" class="sse-log"></pre>
+  {% else %}
+    <p>실행 정보를 찾을 수 없습니다.</p>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+{% if execution %}
+  <script>
+    window.__EXEC_ID__ = "{{ execution.exec_id }}";
+  </script>
+  <script src="{{ url_for('static', filename='js/execution_detail.js') }}"></script>
+{% endif %}
+{% endblock %}

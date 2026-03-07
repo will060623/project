@@ -88,8 +88,7 @@ def test_status_endpoint_maps_run_and_steps(monkeypatch) -> None:
 
 def test_cancel_execution_endpoint(monkeypatch) -> None:
     monkeypatch.setattr(
-        "routes.execution.db.get_run",
-        lambda _run_id: {"id": "run-3", "status": "running"},
+        "routes.execution.db.get_run", lambda _run_id: {"id": "run-3", "status": "running"}
     )
     monkeypatch.setattr("routes.execution.db.cancel_run", lambda _run_id: True)
 
@@ -105,21 +104,12 @@ def test_playbook_list_and_execute_endpoints(monkeypatch) -> None:
     monkeypatch.setattr(
         "routes.execution.db.list_playbooks",
         lambda limit=200: [
-            {
-                "id": 11,
-                "scenario_name": "db-scenario",
-                "scenario_id": "scn-11",
-                "step_count": 3,
-            }
+            {"id": 11, "scenario_name": "db-scenario", "scenario_id": "scn-11", "step_count": 3}
         ],
     )
     monkeypatch.setattr(
         "routes.execution.db.get_playbook_meta",
-        lambda _playbook_id: {
-            "id": 11,
-            "scenario_id": "scn-11",
-            "scenario_name": "db-scenario",
-        },
+        lambda _playbook_id: {"id": 11, "scenario_id": "scn-11", "scenario_name": "db-scenario"},
     )
     monkeypatch.setattr("routes.execution.db.create_run", lambda *_args, **_kwargs: "run-11")
 
@@ -127,8 +117,7 @@ def test_playbook_list_and_execute_endpoints(monkeypatch) -> None:
         name = "local"
 
     monkeypatch.setattr(
-        "routes.execution.get_execution_backend",
-        lambda *_args, **_kwargs: DummyBackend(),
+        "routes.execution.get_execution_backend", lambda *_args, **_kwargs: DummyBackend()
     )
 
     client = TestClient(app)

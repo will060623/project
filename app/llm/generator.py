@@ -45,16 +45,7 @@ TACTIC_KEYWORDS: dict[str, list[str]] = {
         "web",
         "supply chain",
     ],
-    "Execution": [
-        "exec",
-        "shell",
-        "command",
-        "script",
-        "run",
-        "payload",
-        "code",
-        "invoke",
-    ],
+    "Execution": ["exec", "shell", "command", "script", "run", "payload", "code", "invoke"],
     "Persistence": [
         "persist",
         "backdoor",
@@ -99,16 +90,7 @@ TACTIC_KEYWORDS: dict[str, list[str]] = {
         "secret",
         "token",
     ],
-    "Discovery": [
-        "discover",
-        "recon",
-        "enum",
-        "scan",
-        "survey",
-        "map",
-        "network",
-        "host",
-    ],
+    "Discovery": ["discover", "recon", "enum", "scan", "survey", "map", "network", "host"],
     "Lateral Movement": ["lateral", "pivot", "move", "spread", "remote"],
     "Collection": ["collect", "gather", "data", "archive", "keylog"],
     "Command and Control": [
@@ -122,15 +104,7 @@ TACTIC_KEYWORDS: dict[str, list[str]] = {
         "implant",
     ],
     "Exfiltration": ["exfil", "steal", "leak", "transfer", "dns"],
-    "Impact": [
-        "ransomware",
-        "impact",
-        "encrypt",
-        "destroy",
-        "wipe",
-        "disrupt",
-        "denial",
-    ],
+    "Impact": ["ransomware", "impact", "encrypt", "destroy", "wipe", "disrupt", "denial"],
 }
 BASE_TACTICS = ["Initial Access", "Persistence", "Defense Evasion"]
 
@@ -269,11 +243,7 @@ class ScenarioGenerator:
     # ── 프롬프트 빌드 ─────────────────────────────────────────────────────────
 
     def _build_prompt(
-        self,
-        objective: str,
-        ttps: list[TTP],
-        num_steps: int,
-        platform: str | None = None,
+        self, objective: str, ttps: list[TTP], num_steps: int, platform: str | None = None
     ) -> tuple[str, str]:
         system_prompt = self.templates["system_prompt"]
         few_shot_examples = self.templates["few_shot_examples"]

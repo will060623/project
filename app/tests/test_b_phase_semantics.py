@@ -22,11 +22,7 @@ def test_local_executor_dependency_and_expected_output_semantics() -> None:
                 "executor": "bash",
                 "command": "echo ok",
                 "expected_output": "ok",
-                "control": {
-                    "safety": "harmless",
-                    "on_fail": "continue",
-                    "timeout_sec": 3,
-                },
+                "control": {"safety": "harmless", "on_fail": "continue", "timeout_sec": 3},
                 "depends_on": [],
             },
             {
@@ -36,11 +32,7 @@ def test_local_executor_dependency_and_expected_output_semantics() -> None:
                 "executor": "bash",
                 "command": "echo done",
                 "expected_output": "^MUST_NOT_MATCH$",
-                "control": {
-                    "safety": "harmless",
-                    "on_fail": "continue",
-                    "timeout_sec": 3,
-                },
+                "control": {"safety": "harmless", "on_fail": "continue", "timeout_sec": 3},
                 "depends_on": ["step-01"],
             },
             {
@@ -49,11 +41,7 @@ def test_local_executor_dependency_and_expected_output_semantics() -> None:
                 "technique_id": "T1018",
                 "executor": "bash",
                 "command": "echo skipped",
-                "control": {
-                    "safety": "harmless",
-                    "on_fail": "continue",
-                    "timeout_sec": 3,
-                },
+                "control": {"safety": "harmless", "on_fail": "continue", "timeout_sec": 3},
                 "depends_on": ["step-02"],
             },
         ],
@@ -69,13 +57,7 @@ def test_local_executor_dependency_and_expected_output_semantics() -> None:
 
     done_event = next(event for event in events if event.get("type") == "done")
     summary = done_event["summary"]
-    assert summary == {
-        "total": 3,
-        "success": 1,
-        "failure": 1,
-        "dry_run": 0,
-        "skipped": 1,
-    }
+    assert summary == {"total": 3, "success": 1, "failure": 1, "dry_run": 0, "skipped": 1}
 
 
 def test_local_executor_cleanup_failure_emits_cleanup_result_and_fails_step() -> None:
@@ -89,11 +71,7 @@ def test_local_executor_cleanup_failure_emits_cleanup_result_and_fails_step() ->
                 "executor": "bash",
                 "command": "echo run",
                 "cleanup_command": "exit 1",
-                "control": {
-                    "safety": "harmless",
-                    "on_fail": "continue",
-                    "timeout_sec": 3,
-                },
+                "control": {"safety": "harmless", "on_fail": "continue", "timeout_sec": 3},
             }
         ],
     }
@@ -125,11 +103,7 @@ def test_local_executor_blocked_step_stops_when_on_fail_stop() -> None:
                 "technique_id": "T1005",
                 "executor": "bash",
                 "command": "echo should-not-run",
-                "control": {
-                    "safety": "harmless",
-                    "on_fail": "continue",
-                    "timeout_sec": 3,
-                },
+                "control": {"safety": "harmless", "on_fail": "continue", "timeout_sec": 3},
             },
         ],
     }
@@ -148,9 +122,7 @@ def test_local_executor_blocked_step_stops_when_on_fail_stop() -> None:
     assert done_event["summary"]["failure"] == 1
 
 
-def test_safety_policy_priority_blocked_over_explicit_and_allowlist(
-    tmp_path: Path,
-) -> None:
+def test_safety_policy_priority_blocked_over_explicit_and_allowlist(tmp_path: Path) -> None:
     policy_file = tmp_path / "execution_policy.yaml"
     policy_file.write_text(
         "\n".join(

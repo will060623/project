@@ -275,10 +275,7 @@ def to_internal_playbook(req: CoreExecuteRequest) -> CoreAdapterResult:
                 "name": test.name or f"Core Step {idx}",
                 "technique": technique,
                 "description": test.description or "",
-                "parameters": {
-                    "command": test.command,
-                    "cleanup_command": cleanup_command,
-                },
+                "parameters": {"command": test.command, "cleanup_command": cleanup_command},
                 "expected_output": test.expected_output or "",
                 "target": test.target,
                 "depends_on": test.depends_on,

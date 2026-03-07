@@ -171,6 +171,16 @@ def _json_error(message: str, status_code: int, *, details: Any | None = None):
     return jsonify(payload), status_code
 
 
+def _external_base_url() -> str:
+    base = str(request.url_root).rstrip("/")
+    raw_prefix = (request.headers.get("X-Forwarded-Prefix") or "").strip()
+    if not raw_prefix:
+        return base
+
+    prefix = "/" + raw_prefix.strip("/")
+    return f"{base}{prefix}" if prefix != "/" else base
+
+
 def create_app(client_factory: Callable[[], AppExecutionClient] | None = None) -> Flask:
     app = Flask(__name__)
 
@@ -207,6 +217,30 @@ def create_app(client_factory: Callable[[], AppExecutionClient] | None = None) -
     def handle_service_error(exc: ExecutionServiceError):
         return _json_error("execution_service_error", 502, details=str(exc))
 
+    @app.errorhandler(404)
+    def handle_not_found(_):
+        return _json_error("not_found", 404)
+
+    @app.errorhandler(405)
+    def handle_method_not_allowed(_):
+        return _json_error("method_not_allowed", 405)
+
+    @app.get("/")
+    def root():
+        base = _external_base_url()
+        return jsonify(
+            {
+                "status": "ok",
+                "service": "core-service",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "endpoints": {
+                    "health": f"{base}/health",
+                    "execute": f"{base}/api/execute",
+                    "executions": f"{base}/api/executions",
+                },
+            }
+        )
+
     @app.get("/health")
     def health():
         client = _client()
@@ -216,6 +250,7 @@ def create_app(client_factory: Callable[[], AppExecutionClient] | None = None) -
                 "service": "core-service",
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "execution_api_base": client.base_url,
+                "public_base_url": _external_base_url(),
             }
         )
 
@@ -237,12 +272,13 @@ def create_app(client_factory: Callable[[], AppExecutionClient] | None = None) -
             timeout=float(max(body.options.timeout, 30)),
         )
         run_id = str(result.get("run_id") or "")
+        external_base = _external_base_url()
         response_payload = dict(result)
         response_payload["execution_status_url"] = (
-            f"{client.base_url}/api/status/{run_id}" if run_id else None
+            f"{external_base}/api/executions/{run_id}" if run_id else None
         )
         response_payload["execution_result_url"] = (
-            f"{client.base_url}/api/execute/{run_id}/result" if run_id else None
+            f"{external_base}/api/executions/{run_id}/result" if run_id else None
         )
 
         if run_id and body.start_execution:
