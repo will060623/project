@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -8,6 +9,9 @@ import pytest
 
 _DASHBOARD_ROOT = Path(__file__).resolve().parents[1]
 _DASHBOARD_APP = _DASHBOARD_ROOT / "app.py"
+
+if str(_DASHBOARD_ROOT) not in sys.path:
+    sys.path.insert(0, str(_DASHBOARD_ROOT))
 
 _spec = importlib.util.spec_from_file_location("dashboard_local_app", _DASHBOARD_APP)
 if _spec is None or _spec.loader is None:  # pragma: no cover - test boot guard

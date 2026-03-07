@@ -67,6 +67,23 @@ def test_prepare_endpoint_normalizes_scenario_wrapper():
     assert payload["scenario"]["steps"][0]["expected_output"] == "tmp"
 
 
+def test_root_and_error_endpoints_return_json_contract():
+    app = create_app(client_factory=DummyClient)
+    client = app.test_client()
+
+    root_response = client.get("/")
+    missing_response = client.get("/missing")
+    wrong_method_response = client.get("/api/execute")
+
+    assert root_response.status_code == 200
+    assert root_response.get_json()["service"] == "core-service"
+    assert root_response.get_json()["endpoints"]["execute"].endswith("/api/execute")
+    assert missing_response.status_code == 404
+    assert missing_response.get_json()["error"] == "not_found"
+    assert wrong_method_response.status_code == 405
+    assert wrong_method_response.get_json()["error"] == "method_not_allowed"
+
+
 def test_execute_endpoint_forwards_payload_and_starts_stream():
     dummy = DummyClient()
     app = create_app(client_factory=lambda: dummy)
@@ -95,9 +112,36 @@ def test_execute_endpoint_forwards_payload_and_starts_stream():
     payload = response.get_json()
     assert payload["run_id"] == "run-1"
     assert payload["stream_started"] is True
-    assert payload["execution_status_url"].endswith("/api/status/run-1")
+    assert payload["execution_status_url"].endswith("/api/executions/run-1")
+    assert payload["execution_result_url"].endswith("/api/executions/run-1/result")
     assert dummy.submitted["payload"]["scenario"]["steps"][0]["command"] == "echo ingress"
     assert dummy.stream_calls[0]["run_id"] == "run-1"
+
+
+def test_execute_endpoint_respects_forwarded_prefix_in_public_urls():
+    dummy = DummyClient()
+    app = create_app(client_factory=lambda: dummy)
+    client = app.test_client()
+
+    response = client.post(
+        "/api/execute",
+        headers={"X-Forwarded-Prefix": "/core"},
+        json={
+            "scenario_name": "prefixed",
+            "steps": [
+                {
+                    "technique": "T1082",
+                    "description": "system info",
+                    "command": "uname -a",
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["execution_status_url"].endswith("/core/api/executions/run-1")
+    assert payload["execution_result_url"].endswith("/core/api/executions/run-1/result")
 
 
 def test_execution_proxy_endpoints_delegate_to_client():

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections import Counter
+from pathlib import Path
 from typing import Any, cast
 
 from flask import (
@@ -17,8 +19,12 @@ from flask import (
     url_for,
 )
 
-from api_client import ApiClientError, ExecutionApiClient
-from heatmap_data import TACTIC_ORDER, TECHNIQUE_TACTIC_MAP
+_DASHBOARD_ROOT = Path(__file__).resolve().parent
+if str(_DASHBOARD_ROOT) not in sys.path:
+    sys.path.insert(0, str(_DASHBOARD_ROOT))
+
+from api_client import ApiClientError, ExecutionApiClient  # noqa: E402
+from heatmap_data import TACTIC_ORDER, TECHNIQUE_TACTIC_MAP  # noqa: E402
 
 PAGE_SIZE = 20
 HEATMAP_MAX_EXECUTIONS = 1000
@@ -37,7 +43,11 @@ _STATUS_PRIORITY = {
     "cancelled": 3,
 }
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    template_folder=str(_DASHBOARD_ROOT / "templates"),
+    static_folder=str(_DASHBOARD_ROOT / "static"),
+)
 app.secret_key = os.getenv("DASHBOARD_SECRET_KEY", "attack-simulator-dashboard")
 app.config["EXECUTION_API_BASE"] = os.getenv("EXECUTION_API_BASE", "http://localhost:5001")
 

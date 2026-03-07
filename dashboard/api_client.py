@@ -31,6 +31,18 @@ class ExecutionApiClient:
     def _url(self, path: str) -> str:
         return f"{self.base_url}{path}"
 
+    @staticmethod
+    def _is_json_content_type(content_type: str) -> bool:
+        normalized = content_type.lower()
+        return "application/json" in normalized or "+json" in normalized
+
+    @staticmethod
+    def _payload_preview(payload: Any) -> str:
+        if payload is None:
+            return ""
+        text = str(payload).strip().replace("\n", " ")
+        return text[:160]
+
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         kwargs.setdefault("timeout", self.timeout)
         try:
@@ -53,10 +65,28 @@ class ExecutionApiClient:
 
         if not response.content:
             return {}
+        content_type = response.headers.get("content-type", "")
+        if not self._is_json_content_type(content_type):
+            raise ApiClientError(
+                message=(
+                    "Execution API returned non-JSON response "
+                    f"(status={response.status_code}, content_type={content_type or 'unknown'}): "
+                    f"{self._payload_preview(response.text)}"
+                ),
+                status_code=response.status_code,
+                payload=response.text,
+            )
         try:
             return response.json()
-        except ValueError:
-            return response.text
+        except ValueError as exc:
+            raise ApiClientError(
+                message=(
+                    "Execution API returned invalid JSON "
+                    f"(status={response.status_code}, content_type={content_type or 'unknown'})"
+                ),
+                status_code=response.status_code,
+                payload=response.text,
+            ) from exc
 
     def health(self) -> dict[str, Any]:
         return cast(dict[str, Any], self._request("GET", "/health"))
