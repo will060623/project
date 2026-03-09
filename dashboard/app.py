@@ -18,6 +18,7 @@ from flask import (
     stream_with_context,
     url_for,
 )
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 _DASHBOARD_ROOT = Path(__file__).resolve().parent
 if str(_DASHBOARD_ROOT) not in sys.path:
@@ -48,6 +49,7 @@ app = Flask(
     template_folder=str(_DASHBOARD_ROOT / "templates"),
     static_folder=str(_DASHBOARD_ROOT / "static"),
 )
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.getenv("DASHBOARD_SECRET_KEY", "attack-simulator-dashboard")
 app.config["EXECUTION_API_BASE"] = os.getenv("EXECUTION_API_BASE", "http://localhost:5001")
 

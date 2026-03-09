@@ -1,6 +1,6 @@
 (function () {
-  const execId = window.__EXEC_ID__;
-  if (!execId) {
+  const eventsUrl = window.__EVENTS_URL__;
+  if (!eventsUrl) {
     return;
   }
 
@@ -95,7 +95,7 @@
   };
 
   appendLog("SSE stream connected");
-  const es = new EventSource(`/events/${encodeURIComponent(execId)}`);
+  const es = new EventSource(eventsUrl);
 
   es.addEventListener("status", (evt) => {
     const next = (evt.data || "").trim();
