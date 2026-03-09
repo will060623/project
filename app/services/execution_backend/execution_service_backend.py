@@ -104,24 +104,13 @@ class ExecutionServiceBackend(ExecutionBackend):
             "total_steps": total_steps,
         }
 
-        state = _SubmitState()
-        submit_thread = threading.Thread(
-            target=self._submit_execute_worker,
-            args=(payload, submit_timeout, state),
-            name=f"execution-service-submit-{run_id[:8]}",
-            daemon=True,
-        )
-
-        existing_ids = self._snapshot_execution_ids()
-        submit_thread.start()
-
-        external_exec_id = self._wait_for_execution_id(
+        start_state = self._start_remote_execution(
+            payload=payload,
             scenario_name=scenario_name,
-            existing_ids=existing_ids,
-            submit_thread=submit_thread,
+            run_id=run_id,
             submit_timeout=submit_timeout,
-            state=state,
         )
+        external_exec_id = start_state["exec_id"]
 
         emitted_step_count = 0
         if external_exec_id:
@@ -134,15 +123,12 @@ class ExecutionServiceBackend(ExecutionBackend):
                     emitted_step_count += 1
                 yield event
 
-        submit_thread.join(timeout=submit_timeout)
-        if submit_thread.is_alive():
-            raise ExecutionBackendError("execution-service execute request timed out")
-        if state.error is not None:
-            raise ExecutionBackendError(str(state.error))
-        if not isinstance(state.response, dict):
-            raise ExecutionBackendError("execution-service returned empty response")
-
-        final_results = self._convert_final_results(state.response, step_meta=step_meta)
+        final_response = self._await_final_response(
+            start_state=start_state,
+            external_exec_id=external_exec_id,
+            submit_timeout=submit_timeout,
+        )
+        final_results = self._convert_final_results(final_response, step_meta=step_meta)
         for event in final_results["events"][emitted_step_count:]:
             yield event
         yield {
@@ -150,6 +136,89 @@ class ExecutionServiceBackend(ExecutionBackend):
             "summary": final_results["summary"],
             "results": [e for e in final_results["events"] if e.get("type") == "step_result"],
         }
+
+    def _start_remote_execution(
+        self,
+        *,
+        payload: dict[str, Any],
+        scenario_name: str,
+        run_id: str,
+        submit_timeout: float,
+    ) -> dict[str, Any]:
+        try:
+            response = self._request_json(
+                "POST",
+                "/api/execute/async",
+                json_body=payload,
+                timeout=(_CONNECT_TIMEOUT_SEC, 30.0),
+            )
+            exec_id = str(response.get("exec_id") or "").strip()
+            if not exec_id:
+                raise ExecutionBackendError(
+                    "execution-service async execute returned empty exec_id"
+                )
+            return {
+                "mode": "async",
+                "exec_id": exec_id,
+                "response": response,
+            }
+        except ExecutionBackendError as exc:
+            if not self._is_async_endpoint_missing(exc):
+                raise
+
+        # Backward-compatible fallback for older execution-service builds.
+        state = _SubmitState()
+        submit_thread = threading.Thread(
+            target=self._submit_execute_worker,
+            args=(payload, submit_timeout, state),
+            name=f"execution-service-submit-{run_id[:8]}",
+            daemon=True,
+        )
+        existing_ids = self._snapshot_execution_ids()
+        submit_thread.start()
+        exec_id = self._wait_for_execution_id(
+            scenario_name=scenario_name,
+            existing_ids=existing_ids,
+            submit_thread=submit_thread,
+            submit_timeout=submit_timeout,
+            state=state,
+        )
+        return {
+            "mode": "legacy",
+            "exec_id": exec_id,
+            "submit_thread": submit_thread,
+            "state": state,
+        }
+
+    def _await_final_response(
+        self,
+        *,
+        start_state: dict[str, Any],
+        external_exec_id: str | None,
+        submit_timeout: float,
+    ) -> dict[str, Any]:
+        mode = str(start_state.get("mode") or "")
+        if mode == "async":
+            if not external_exec_id:
+                raise ExecutionBackendError("execution-service async execute missing exec_id")
+            return self._request_json(
+                "GET",
+                f"/api/status/{external_exec_id}",
+                timeout=(_CONNECT_TIMEOUT_SEC, max(submit_timeout, 30.0)),
+            )
+
+        submit_thread = start_state.get("submit_thread")
+        state = start_state.get("state")
+        if not isinstance(submit_thread, threading.Thread) or not isinstance(state, _SubmitState):
+            raise ExecutionBackendError("execution-service legacy execution state is invalid")
+        submit_thread.join(timeout=submit_timeout)
+        if submit_thread.is_alive():
+            raise ExecutionBackendError("execution-service execute request timed out")
+        if state.error is not None:
+            raise ExecutionBackendError(str(state.error))
+        if not isinstance(state.response, dict):
+            raise ExecutionBackendError("execution-service returned empty response")
+        return state.response
 
     def _submit_execute_worker(
         self,
@@ -484,6 +553,11 @@ class ExecutionServiceBackend(ExecutionBackend):
         body = response.text.strip().replace("\n", " ")
         snippet = body[:200] if body else "empty body"
         return f"execution-service HTTP {response.status_code}: {snippet}"
+
+    @staticmethod
+    def _is_async_endpoint_missing(exc: ExecutionBackendError) -> bool:
+        message = str(exc).lower()
+        return "http 404" in message or "http 405" in message or "not found" in message
 
     @staticmethod
     def _to_duration_ms(raw_duration: Any) -> int:

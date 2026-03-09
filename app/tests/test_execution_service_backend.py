@@ -7,6 +7,7 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
+from services.execution_backend.base import ExecutionBackendError  # noqa: E402
 from services.execution_backend.execution_service_backend import (  # noqa: E402
     ExecutionServiceBackend,
 )
@@ -48,32 +49,11 @@ def test_build_execute_payload_preserves_runtime_fields() -> None:
 
 def test_run_streaming_emits_successful_step_without_dry_run(monkeypatch) -> None:
     backend = ExecutionServiceBackend("http://execution-service.local")
-
-    monkeypatch.setattr(backend, "_snapshot_execution_ids", lambda: set())
     monkeypatch.setattr(
         backend,
-        "_wait_for_execution_id",
-        lambda **_kwargs: "ext-1",
+        "_start_remote_execution",
+        lambda **_kwargs: {"mode": "async", "exec_id": "ext-1", "response": {"exec_id": "ext-1"}},
     )
-
-    def fake_submit(_payload, _timeout, state) -> None:
-        state.response = {
-            "exec_id": "ext-1",
-            "status": "success",
-            "steps": [
-                {
-                    "technique": "T1082",
-                    "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=uname+-a'",
-                    "execution_mode": "docker",
-                    "status": "success",
-                    "output": "Linux victim-host 6.8.0",
-                    "error": "",
-                    "duration_seconds": 0.42,
-                }
-            ],
-        }
-
-    monkeypatch.setattr(backend, "_submit_execute_worker", fake_submit)
     monkeypatch.setattr(
         backend,
         "_stream_remote_steps",
@@ -103,6 +83,25 @@ def test_run_streaming_emits_successful_step_without_dry_run(monkeypatch) -> Non
                 },
             ]
         ),
+    )
+    monkeypatch.setattr(
+        backend,
+        "_await_final_response",
+        lambda **_kwargs: {
+            "exec_id": "ext-1",
+            "status": "success",
+            "steps": [
+                {
+                    "technique": "T1082",
+                    "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=uname+-a'",
+                    "execution_mode": "docker",
+                    "status": "success",
+                    "output": "Linux victim-host 6.8.0",
+                    "error": "",
+                    "duration_seconds": 0.42,
+                }
+            ],
+        },
     )
 
     events = list(
@@ -139,3 +138,36 @@ def test_run_streaming_emits_successful_step_without_dry_run(monkeypatch) -> Non
         "skipped": 0,
         "dry_run": 0,
     }
+
+
+def test_async_endpoint_missing_falls_back_to_legacy_submit(monkeypatch) -> None:
+    backend = ExecutionServiceBackend("http://execution-service.local")
+    monkeypatch.setattr(
+        backend,
+        "_request_json",
+        lambda method, path, **_kwargs: (
+            (_ for _ in ()).throw(ExecutionBackendError("execution-service HTTP 404: missing"))
+            if path == "/api/execute/async"
+            else {}
+        ),
+    )
+    monkeypatch.setattr(backend, "_snapshot_execution_ids", lambda: set())
+    monkeypatch.setattr(backend, "_wait_for_execution_id", lambda **_kwargs: "legacy-1")
+
+    def fake_submit(_payload, _timeout, state) -> None:
+        state.response = {
+            "exec_id": "legacy-1",
+            "status": "success",
+            "steps": [],
+        }
+
+    monkeypatch.setattr(backend, "_submit_execute_worker", fake_submit)
+    start_state = backend._start_remote_execution(
+        payload={"playbook": {"scenario": "Legacy Scenario", "tests": []}, "options": {}},
+        scenario_name="Legacy Scenario",
+        run_id="run-legacy",
+        submit_timeout=60.0,
+    )
+
+    assert start_state["mode"] == "legacy"
+    assert start_state["exec_id"] == "legacy-1"

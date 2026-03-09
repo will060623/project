@@ -2,6 +2,7 @@
 
 CLAUDE.md에 명시된 모든 API 엔드포인트를 구현한다:
 - POST /api/execute: Playbook 실행
+- POST /api/execute/async: Playbook 비동기 실행 시작
 - GET /api/executions: 실행 이력 목록 조회 (페이지네이션/필터)
 - GET /api/status/{exec_id}: 실행 상태 조회
 - DELETE /api/executions/{exec_id}: 실행 중단
@@ -82,6 +83,14 @@ class FileExecuteRequest(BaseModel):
 
     options: ExecutionOptions = Field(default_factory=ExecutionOptions)
     variables: dict[str, str] = Field(default_factory=dict)
+
+
+class AsyncExecuteAccepted(BaseModel):
+    """비동기 실행 시작 응답."""
+
+    exec_id: str
+    scenario: str
+    status: ExecutionStatus
 
 
 async def _preflight_error_response(request: ExecuteRequest) -> JSONResponse | None:
@@ -175,6 +184,36 @@ async def execute(request: ExecuteRequest) -> ExecutionResult | JSONResponse:
         raise HTTPException(status_code=500, detail="실행 중 내부 오류가 발생했습니다.") from e
     except Exception as e:
         logger.error("unexpected_error", error=str(e), error_type=type(e).__name__)
+        raise HTTPException(
+            status_code=500,
+            detail="예상치 못한 내부 오류가 발생했습니다.",
+        ) from e
+
+
+@app.post("/api/execute/async", response_model=AsyncExecuteAccepted, status_code=202)
+async def execute_async(request: ExecuteRequest) -> AsyncExecuteAccepted | JSONResponse:
+    """Playbook을 백그라운드에서 시작하고 exec_id를 즉시 반환한다."""
+    logger.info("execute_async_request", scenario=request.playbook.scenario)
+    try:
+        preflight_error = await _preflight_error_response(request)
+        if preflight_error is not None:
+            return preflight_error
+
+        loop = asyncio.get_running_loop()
+        running_result = await loop.run_in_executor(None, orchestrator.start_execution, request)
+        return AsyncExecuteAccepted(
+            exec_id=running_result.exec_id,
+            scenario=running_result.scenario,
+            status=running_result.status,
+        )
+    except DockerError as e:
+        logger.error("docker_error_async", error=str(e))
+        raise HTTPException(status_code=503, detail="Docker 환경 오류가 발생했습니다.") from e
+    except SimulatorException as e:
+        logger.error("simulator_error_async", error=str(e))
+        raise HTTPException(status_code=500, detail="실행 중 내부 오류가 발생했습니다.") from e
+    except Exception as e:
+        logger.error("unexpected_async_error", error=str(e), error_type=type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="예상치 못한 내부 오류가 발생했습니다.",
