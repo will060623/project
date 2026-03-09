@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+APP_ROOT = Path(__file__).resolve().parents[1]
+if str(APP_ROOT) not in sys.path:
+    sys.path.insert(0, str(APP_ROOT))
+
+from services.execution_backend.execution_service_backend import (  # noqa: E402
+    ExecutionServiceBackend,
+)
+
+
+def test_build_execute_payload_preserves_runtime_fields() -> None:
+    backend = ExecutionServiceBackend("http://execution-service.local")
+    payload, meta = backend._build_execute_payload(
+        {
+            "playbook_name": "Generated Demo",
+            "options": {"timeout": 180, "cleanup": False},
+            "variables": {"A": "1"},
+            "steps": [
+                {
+                    "step_id": "step-01",
+                    "technique_id": "T1082",
+                    "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=uname+-a'",
+                    "executor": "bash",
+                    "target_hint": "attacker",
+                    "expected_output": "Linux",
+                    "execution_mode": "docker",
+                    "control": {"safety": "harmless"},
+                }
+            ],
+        },
+        run_id="run-12345678",
+    )
+
+    assert payload["playbook"]["scenario"].startswith("Generated Demo")
+    assert payload["playbook"]["scenario"].endswith("[app-run:run-1234]")
+    assert payload["playbook"]["tests"][0]["target"] == "attacker"
+    assert payload["playbook"]["tests"][0]["execution_mode"] == "docker"
+    assert payload["playbook"]["tests"][0]["expected_output"] == "Linux"
+    assert payload["options"] == {"timeout": 180, "cleanup": False}
+    assert payload["playbook"]["variables"] == {"A": "1"}
+    assert meta[0].step_ref == "step-01"
+    assert meta[0].safety == "harmless"
+
+
+def test_run_streaming_emits_successful_step_without_dry_run(monkeypatch) -> None:
+    backend = ExecutionServiceBackend("http://execution-service.local")
+
+    monkeypatch.setattr(backend, "_snapshot_execution_ids", lambda: set())
+    monkeypatch.setattr(
+        backend,
+        "_wait_for_execution_id",
+        lambda **_kwargs: "ext-1",
+    )
+
+    def fake_submit(_payload, _timeout, state) -> None:
+        state.response = {
+            "exec_id": "ext-1",
+            "status": "success",
+            "steps": [
+                {
+                    "technique": "T1082",
+                    "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=uname+-a'",
+                    "execution_mode": "docker",
+                    "status": "success",
+                    "output": "Linux victim-host 6.8.0",
+                    "error": "",
+                    "duration_seconds": 0.42,
+                }
+            ],
+        }
+
+    monkeypatch.setattr(backend, "_submit_execute_worker", fake_submit)
+    monkeypatch.setattr(
+        backend,
+        "_stream_remote_steps",
+        lambda **_kwargs: iter(
+            [
+                {
+                    "type": "step_start",
+                    "step_ref": "step-01",
+                    "technique_id": "T1082",
+                    "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=uname+-a'",
+                    "executor": "bash",
+                    "safety": "harmless",
+                    "depends_on": [],
+                },
+                {
+                    "type": "step_result",
+                    "step_ref": "step-01",
+                    "technique_id": "T1082",
+                    "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=uname+-a'",
+                    "executor": "bash",
+                    "status": "success",
+                    "exit_code": None,
+                    "stdout": "Linux victim-host 6.8.0",
+                    "stderr": "",
+                    "safety": "harmless",
+                    "duration_ms": 420,
+                },
+            ]
+        ),
+    )
+
+    events = list(
+        backend._run_streaming(
+            run_id="run-12345678",
+            playbook_ir={
+                "playbook_name": "Generated Demo",
+                "steps": [
+                    {
+                        "step_id": "step-01",
+                        "technique_id": "T1082",
+                        "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=uname+-a'",
+                        "executor": "bash",
+                        "target_hint": "attacker",
+                        "expected_output": "Linux",
+                        "execution_mode": "docker",
+                        "control": {"safety": "harmless"},
+                    }
+                ],
+            },
+        )
+    )
+
+    assert events[0]["type"] == "start"
+    step_results = [event for event in events if event.get("type") == "step_result"]
+    assert len(step_results) == 1
+    assert step_results[0]["status"] == "success"
+    assert step_results[0]["stdout"].startswith("Linux")
+    assert events[-1]["type"] == "done"
+    assert events[-1]["summary"] == {
+        "total": 1,
+        "success": 1,
+        "failure": 0,
+        "skipped": 0,
+        "dry_run": 0,
+    }

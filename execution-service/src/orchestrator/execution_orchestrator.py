@@ -13,14 +13,18 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
 
 import structlog
-import yaml
+import yaml  # type: ignore[import-untyped]
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from shared.exceptions import DockerError, VMError
+from common.config import DEFAULT_VARIABLES
+from common.safety_guard import CommandVerdict, SafetyGuard
+from common.template_resolver import build_variable_context, resolve_command
+from docker_executor.docker_executor import DockerExecutor
+from orchestrator.selector import select_execution_mode
+from shared.exceptions import DockerError
 from shared.models import (
     ExecuteRequest,
     ExecutionMode,
@@ -30,12 +34,6 @@ from shared.models import (
     StepResult,
     TestStep,
 )
-
-from common.config import DEFAULT_VARIABLES
-from common.safety_guard import CommandVerdict, SafetyGuard
-from common.template_resolver import build_variable_context, resolve_command
-from docker_executor.docker_executor import DockerExecutor
-from orchestrator.selector import select_execution_mode
 from vm_executor.vm_executor import VMExecutor
 
 logger = structlog.get_logger(__name__)
@@ -55,8 +53,8 @@ class ExecutionOrchestrator:
 
     def __init__(self) -> None:
         self._safety_guard = SafetyGuard()
-        self._docker_executor: Optional[DockerExecutor] = None
-        self._vm_executor: Optional[VMExecutor] = None
+        self._docker_executor: DockerExecutor | None = None
+        self._vm_executor: VMExecutor | None = None
         self._executions: dict[str, ExecutionResult] = {}
         self._lock = threading.Lock()
         self._env_lock = threading.RLock()
@@ -91,7 +89,7 @@ class ExecutionOrchestrator:
                     return exec_id
             return str(uuid.uuid4())
 
-    def get_execution(self, exec_id: str) -> Optional[ExecutionResult]:
+    def get_execution(self, exec_id: str) -> ExecutionResult | None:
         """실행 결과를 조회한다 (스레드 안전).
 
         메모리에 없으면 파일 저장소에서 조회한다.
@@ -103,7 +101,7 @@ class ExecutionOrchestrator:
         # 메모리에 없으면 파일에서 로드 (evict된 오래된 결과)
         return self.load_result_from_file(exec_id)
 
-    def cancel_execution(self, exec_id: str) -> Optional[str]:
+    def cancel_execution(self, exec_id: str) -> str | None:
         """실행을 취소한다.
 
         Args:
@@ -126,16 +124,12 @@ class ExecutionOrchestrator:
         with self._lock:
             return [r.model_copy(deep=True) for r in self._executions.values()]
 
-    def _update_running_steps(
-        self, exec_id: str, steps: list[StepResult]
-    ) -> None:
+    def _update_running_steps(self, exec_id: str, steps: list[StepResult]) -> None:
         """RUNNING 상태의 실행에 중간 step 결과를 반영한다 (SSE 스트리밍 지원)."""
         with self._lock:
             current = self._executions.get(exec_id)
             if current is not None and current.status == ExecutionStatus.RUNNING:
-                self._executions[exec_id] = current.model_copy(
-                    update={"steps": list(steps)}
-                )
+                self._executions[exec_id] = current.model_copy(update={"steps": list(steps)})
 
     def _evict_old_executions(self) -> None:
         """_executions이 _MAX_STORED_EXECUTIONS를 초과하면 오래된 완료 항목을 제거한다."""
@@ -266,9 +260,7 @@ class ExecutionOrchestrator:
         all_success = True
 
         try:
-            return self._execute_inner(
-                exec_id, request, playbook, started_at, steps, all_success
-            )
+            return self._execute_inner(exec_id, request, playbook, started_at, steps, all_success)
         except Exception as e:
             # 사전 검사 등에서 예기치 않은 예외 발생 시 RUNNING 상태를 FAILED로 전환
             logger.error("execute_unexpected_error", exec_id=exec_id, error=str(e))
@@ -281,9 +273,7 @@ class ExecutionOrchestrator:
                     started_at=started_at,
                     finished_at=finished_at,
                     steps=steps,
-                    total_duration_seconds=round(
-                        (finished_at - started_at).total_seconds(), 2
-                    ),
+                    total_duration_seconds=round((finished_at - started_at).total_seconds(), 2),
                 )
                 self._executions[exec_id] = result
                 self._cancelled.discard(exec_id)
@@ -343,8 +333,7 @@ class ExecutionOrchestrator:
 
         if all_unresolved:
             details = "; ".join(
-                f"step[{idx}]({tech}): {', '.join(vars_)}"
-                for idx, tech, vars_ in all_unresolved
+                f"step[{idx}]({tech}): {', '.join(vars_)}" for idx, tech, vars_ in all_unresolved
             )
             raise ValueError(f"미해결 템플릿 변수: {details}")
 
@@ -376,9 +365,8 @@ class ExecutionOrchestrator:
                     CommandVerdict.WARN_VM_ONLY,
                 ):
                     needs_docker = True
-            elif mode == ExecutionMode.VM:
-                if safety_result.verdict != CommandVerdict.BLOCK:
-                    needs_vm = True
+            elif mode == ExecutionMode.VM and safety_result.verdict != CommandVerdict.BLOCK:
+                needs_vm = True
         return needs_docker, needs_vm
 
     def preflight_check(self, request: ExecuteRequest) -> list[dict[str, str]]:
@@ -440,7 +428,7 @@ class ExecutionOrchestrator:
         self,
         exec_id: str,
         request: ExecuteRequest,
-        playbook: "Playbook",
+        playbook: Playbook,
         started_at: datetime,
         steps: list[StepResult],
         all_success: bool,
@@ -448,9 +436,7 @@ class ExecutionOrchestrator:
         """실제 실행 로직 (execute에서 분리하여 예외 안전성 보장)."""
 
         # 템플릿 변수 치환 (치환 → Safety Guard → 실행 순서)
-        resolved_tests = self._resolve_playbook_commands(
-            playbook, request.variables
-        )
+        resolved_tests = self._resolve_playbook_commands(playbook, request.variables)
         needs_docker, needs_vm = self._determine_required_environments(resolved_tests)
 
         # Docker 환경 시작 (필요 시, 레퍼런스 카운팅)
@@ -475,9 +461,7 @@ class ExecutionOrchestrator:
                     started_at=started_at,
                     finished_at=finished_at,
                     steps=steps,
-                    total_duration_seconds=round(
-                        (finished_at - started_at).total_seconds(), 2
-                    ),
+                    total_duration_seconds=round((finished_at - started_at).total_seconds(), 2),
                 )
                 with self._lock:
                     self._executions[exec_id] = result
@@ -507,9 +491,7 @@ class ExecutionOrchestrator:
         try:
             # 각 단계 실행
             playbook_deadline = time.monotonic() + request.options.timeout
-            per_step_timeout = max(
-                30, request.options.timeout // max(len(resolved_tests), 1)
-            )
+            per_step_timeout = max(30, request.options.timeout // max(len(resolved_tests), 1))
 
             for step in resolved_tests:
                 mode = select_execution_mode(
@@ -606,9 +588,7 @@ class ExecutionOrchestrator:
                     )
 
                     step_timeout = max(1, min(step_timeout, _DOCKER_CLIENT_TIMEOUT - 10))
-                    step_result = self.docker_executor.execute_step(
-                        step, timeout=step_timeout
-                    )
+                    step_result = self.docker_executor.execute_step(step, timeout=step_timeout)
                 elif mode == ExecutionMode.VM:
                     # 단일 VM 환경 공유 시 동시 step 실행으로 인한 상태 간섭을 방지한다.
                     with self._vm_step_lock:
@@ -621,9 +601,7 @@ class ExecutionOrchestrator:
                                 error="VM 환경이 실행 중이 아님 (시작 실패 또는 미지원)",
                             )
                         else:
-                            step_result = self.vm_executor.execute_step(
-                                step, timeout=step_timeout
-                            )
+                            step_result = self.vm_executor.execute_step(step, timeout=step_timeout)
                 else:
                     step_result = StepResult(
                         technique=step.technique,
@@ -634,10 +612,7 @@ class ExecutionOrchestrator:
                     )
 
                 # expected_output 검증: exit 0이어도 출력이 기대 패턴과 불일치하면 FAILED
-                if (
-                    step.expected_output
-                    and step_result.status == ExecutionStatus.SUCCESS
-                ):
+                if step.expected_output and step_result.status == ExecutionStatus.SUCCESS:
                     try:
                         if not re.search(step.expected_output, step_result.output):
                             step_result = StepResult(
@@ -685,9 +660,7 @@ class ExecutionOrchestrator:
             if was_cancelled:
                 final_status = ExecutionStatus.CANCELLED
             else:
-                final_status = (
-                    ExecutionStatus.SUCCESS if all_success else ExecutionStatus.FAILED
-                )
+                final_status = ExecutionStatus.SUCCESS if all_success else ExecutionStatus.FAILED
 
             result = ExecutionResult(
                 exec_id=exec_id,
@@ -696,9 +669,7 @@ class ExecutionOrchestrator:
                 started_at=started_at,
                 finished_at=finished_at,
                 steps=steps,
-                total_duration_seconds=round(
-                    (finished_at - started_at).total_seconds(), 2
-                ),
+                total_duration_seconds=round((finished_at - started_at).total_seconds(), 2),
             )
             self._executions[exec_id] = result
             self._cancelled.discard(exec_id)
@@ -737,7 +708,7 @@ class ExecutionOrchestrator:
             logger.warning("result_persist_failed", exec_id=result.exec_id, error=str(e))
 
     @classmethod
-    def load_result_from_file(cls, exec_id: str) -> Optional[ExecutionResult]:
+    def load_result_from_file(cls, exec_id: str) -> ExecutionResult | None:
         """파일에서 실행 결과를 로드한다.
 
         Args:
@@ -771,7 +742,5 @@ class ExecutionOrchestrator:
         with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
         if not isinstance(data, dict):
-            raise ValueError(
-                f"잘못된 Playbook YAML: dict 타입이어야 하지만 {type(data).__name__}"
-            )
+            raise ValueError(f"잘못된 Playbook YAML: dict 타입이어야 하지만 {type(data).__name__}")
         return Playbook(**data)

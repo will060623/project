@@ -10,7 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 
-from shared.models import ExecutionMode, ExecutionStatus, TestStep
+from shared.models import ExecutionMode, ExecutionStatus, TestStep  # noqa: E402
 
 
 class TestDockerExecutor:
@@ -157,7 +157,6 @@ class TestDockerExecutor:
     @patch("docker.from_env")
     def test_stop_environment_logs_failure(self, mock_from_env: MagicMock) -> None:
         """stop_environment 실패 시 로깅만 하고 예외를 발생시키지 않아야 한다."""
-        import subprocess
         from unittest.mock import patch as patch2
 
         mock_client = MagicMock()
@@ -218,3 +217,65 @@ class TestDockerExecutor:
         # 유효한 target은 정상 동작
         assert executor._resolve_container("victim") == "sim-victim"
         assert executor._resolve_container("attacker") == "sim-attacker"
+
+    @patch("docker.from_env")
+    def test_compose_base_cmd_accepts_docker_compose_v2(self, mock_from_env: MagicMock) -> None:
+        """docker-compose가 없어도 docker compose(v2)를 허용해야 한다."""
+        from unittest.mock import patch as patch2
+
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        with patch2("docker_executor.docker_executor.shutil.which") as mock_which:
+            mock_which.side_effect = (
+                lambda name: None if name == "docker-compose" else "/usr/bin/docker"
+            )
+            assert executor._compose_base_cmd() == ["docker", "compose"]
+
+    @patch("docker.from_env")
+    def test_start_environment_waits_for_service_readiness(self, mock_from_env: MagicMock) -> None:
+        """컨테이너 실행 상태뿐 아니라 victim 서비스 readiness까지 대기해야 한다."""
+        from unittest.mock import patch as patch2
+
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        mock_result = MagicMock(returncode=0, stderr="")
+
+        with (
+            patch2.object(executor, "_run_compose", return_value=mock_result),
+            patch2.object(
+                executor,
+                "is_environment_running",
+                side_effect=[False, True],
+            ),
+            patch2.object(executor, "_wait_for_service_readiness") as mock_wait,
+        ):
+            executor.start_environment()
+            mock_wait.assert_called_once()
+
+    @patch("docker.from_env")
+    def test_probe_from_attacker_treats_exit_code_zero_as_ready(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        """probe 성공(exit_code=0)을 truthy fallback 때문에 실패 처리하면 안 된다."""
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        mock_container = MagicMock()
+        mock_client.containers.get.return_value = mock_container
+        mock_container.exec_run.return_value = MagicMock(exit_code=0)
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        assert executor._probe_from_attacker("echo ready") is True

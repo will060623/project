@@ -88,8 +88,7 @@ class VMPool:
 
         if not self.is_golden_image_ready():
             raise VMError(
-                f"Golden Image가 없음: {self._golden_image}. "
-                "먼저 Golden Image를 빌드하세요."
+                f"Golden Image가 없음: {self._golden_image}. " "먼저 Golden Image를 빌드하세요."
             )
 
         self._overlay_dir.mkdir(parents=True, exist_ok=True)
@@ -100,10 +99,14 @@ class VMPool:
             overlay_path.unlink()
 
         cmd = [
-            "qemu-img", "create",
-            "-f", "qcow2",
-            "-b", str(self._golden_image),
-            "-F", "qcow2",
+            "qemu-img",
+            "create",
+            "-f",
+            "qcow2",
+            "-b",
+            str(self._golden_image),
+            "-F",
+            "qcow2",
             str(overlay_path),
         ]
 
@@ -115,15 +118,12 @@ class VMPool:
                 timeout=30,
             )
             if result.returncode != 0:
-                raise VMSnapshotError(
-                    f"overlay 생성 실패: {result.stderr.strip()}"
-                )
+                raise VMSnapshotError(f"overlay 생성 실패: {result.stderr.strip()}")
         except subprocess.TimeoutExpired as e:
             raise VMSnapshotError(f"overlay 생성 타임아웃: {e}") from e
         except FileNotFoundError as e:
             raise VMError(
-                "qemu-img 바이너리를 찾을 수 없음. "
-                "qemu-utils가 설치되어 있는지 확인하세요."
+                "qemu-img 바이너리를 찾을 수 없음. " "qemu-utils가 설치되어 있는지 확인하세요."
             ) from e
 
         logger.info("overlay_created", path=str(overlay_path), exec_id=exec_id)
@@ -184,7 +184,9 @@ class VMPool:
             )
             if result.returncode == 0:
                 import json
-                return json.loads(result.stdout)
+
+                info = json.loads(result.stdout)
+                return info if isinstance(info, dict) else None
         except Exception:
             pass
         return None

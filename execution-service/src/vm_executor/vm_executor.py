@@ -13,15 +13,14 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, cast
 
-import paramiko
+import paramiko  # type: ignore[import-untyped]
 import structlog
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from shared.exceptions import VMBootTimeout, VMError
 from shared.models import ExecutionMode, ExecutionStatus, StepResult, TestStep
-
 from vm_executor.vm_pool import VMPool
 
 logger = structlog.get_logger(__name__)
@@ -61,14 +60,14 @@ class VMExecutor:
         self._ssh_password = ssh_password
         self._base_ssh_port = max(1, min(65535, ssh_port))
         self._ssh_port = self._base_ssh_port
-        self._qemu_process: Optional[subprocess.Popen] = None
-        self._overlay_path: Optional[Path] = None
-        self._exec_id: Optional[str] = None
+        self._qemu_process: subprocess.Popen | None = None
+        self._overlay_path: Path | None = None
+        self._exec_id: str | None = None
 
     @property
     def is_available(self) -> bool:
         """QEMU/KVM을 사용할 수 있는 환경인지 확인."""
-        return self._vm_pool.is_qemu_available()
+        return bool(self._vm_pool.is_qemu_available())
 
     def collect_readiness_issues(self) -> list[str]:
         """VM 실행 사전 점검 결과를 문자열 목록으로 반환한다."""
@@ -98,13 +97,17 @@ class VMExecutor:
         """KVM 가속이 실제로 동작하는지 qemu 단기 실행으로 확인한다."""
         cmd = [
             "qemu-system-x86_64",
-            "-machine", "accel=kvm",
-            "-display", "none",
+            "-machine",
+            "accel=kvm",
+            "-display",
+            "none",
             "-nographic",
             "-nodefaults",
             "-S",
-            "-monitor", "none",
-            "-serial", "none",
+            "-monitor",
+            "none",
+            "-serial",
+            "none",
         ]
         try:
             result = subprocess.run(
@@ -152,6 +155,7 @@ class VMExecutor:
         for port in self._iter_ssh_ports():
             self._ssh_port = port
             try:
+                assert self._overlay_path is not None
                 self._qemu_process = self._start_qemu(self._overlay_path)
                 start_error = None
                 break
@@ -344,13 +348,19 @@ class VMExecutor:
         """
         cmd = [
             "qemu-system-x86_64",
-            "-machine", "q35,accel=kvm:tcg",
-            "-m", str(_QEMU_MEMORY_MB),
-            "-smp", str(_QEMU_CPUS),
+            "-machine",
+            "q35,accel=kvm:tcg",
+            "-m",
+            str(_QEMU_MEMORY_MB),
+            "-smp",
+            str(_QEMU_CPUS),
             "-nographic",
-            "-drive", f"file={overlay_path},format=qcow2",
-            "-netdev", f"user,id=net0,restrict=on,hostfwd=tcp::{self._ssh_port}-:22",
-            "-device", "virtio-net-pci,netdev=net0",
+            "-drive",
+            f"file={overlay_path},format=qcow2",
+            "-netdev",
+            f"user,id=net0,restrict=on,hostfwd=tcp::{self._ssh_port}-:22",
+            "-device",
+            "virtio-net-pci,netdev=net0",
         ]
 
         logger.info("qemu_starting", cmd=" ".join(cmd))
@@ -365,7 +375,9 @@ class VMExecutor:
         # 즉시 종료 확인 (바이너리 없음, 권한 부족 등)
         time.sleep(0.5)
         if process.poll() is not None:
-            stderr = process.stderr.read().decode("utf-8", errors="replace") if process.stderr else ""
+            stderr = (
+                process.stderr.read().decode("utf-8", errors="replace") if process.stderr else ""
+            )
             raise VMError(f"QEMU 즉시 종료 (exit={process.returncode}): {stderr[:500]}")
 
         return process
@@ -425,9 +437,7 @@ class VMExecutor:
                 last_error = str(e)
                 time.sleep(_SSH_BOOT_POLL_INTERVAL)
 
-        raise VMBootTimeout(
-            f"VM SSH 연결 대기 시간 초과 ({_SSH_BOOT_WAIT_MAX}초): {last_error}"
-        )
+        raise VMBootTimeout(f"VM SSH 연결 대기 시간 초과 ({_SSH_BOOT_WAIT_MAX}초): {last_error}")
 
     def _create_ssh_client(self, timeout: int = _SSH_CONNECT_TIMEOUT) -> paramiko.SSHClient:
         """SSH 클라이언트를 생성하고 연결한다.
@@ -455,7 +465,7 @@ class VMExecutor:
         self,
         command: str,
         timeout: int,
-    ) -> Optional[tuple[int, str, str]]:
+    ) -> tuple[int, str, str] | None:
         """호스트 측 타임아웃으로 SSH 명령을 실행한다.
 
         DockerExecutor의 _exec_with_timeout 패턴을 따른다.
@@ -468,7 +478,7 @@ class VMExecutor:
         Returns:
             (exit_code, stdout, stderr) 또는 None (타임아웃).
         """
-        result_holder: list = [None, None]  # [result_tuple, exception]
+        result_holder: list[Any] = [None, None]  # [result_tuple, exception]
 
         def run():
             try:
@@ -503,7 +513,7 @@ class VMExecutor:
             return None
         if result_holder[1] is not None:
             raise result_holder[1]
-        return result_holder[0]
+        return cast(tuple[int, str, str] | None, result_holder[0])
 
 
 def _shell_quote(s: str) -> str:

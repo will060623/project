@@ -69,6 +69,10 @@ services:
       - APP_DB_PASSWORD=${APP_DB_PASSWORD:-simulator123}
       - API_HOST=0.0.0.0
       - API_PORT=8000
+      - EXECUTION_BACKEND=${EXECUTION_BACKEND:-execution_service}
+      - EXECUTION_SERVICE_URL=${EXECUTION_SERVICE_URL:-http://host.docker.internal:5002}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - postgres
     networks:

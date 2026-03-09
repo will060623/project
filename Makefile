@@ -150,6 +150,10 @@ docker-logs: ## Docker 컨테이너 로그 확인
 run-exec: ## Execution Service 실행 (포트 5001)
 	cd execution-service && $(PYTHON) -m uvicorn src.api.server:app --host 0.0.0.0 --port 5001 --reload
 
+.PHONY: run-exec-host
+run-exec-host: ## Gateway/backend 연동용 Execution Service 실행 (호스트 포트 5002)
+	cd execution-service && $(PYTHON) -m uvicorn src.api.server:app --host 0.0.0.0 --port 5002 --reload
+
 .PHONY: openapi-exec
 openapi-exec: ## Execution Service OpenAPI JSON 내보내기
 	cd execution-service && $(PYTHON) scripts/export_openapi.py

@@ -45,7 +45,7 @@ def resolve_command(
             substitutions[var_name] = value
             return value
         unresolved.append(var_name)
-        return match.group(0)
+        return str(match.group(0))
 
     resolved = _TEMPLATE_RE.sub(_replacer, command)
 
