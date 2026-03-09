@@ -15,6 +15,7 @@ class GenerateRequest(BaseModel):
     attack_type: str = Field(..., description="공격 유형 (예: Ransomware, APT, ...)")
     target_os: str = Field(default="Linux server (Ubuntu 22.04)")
     num_steps: int = Field(default=7, ge=3, le=15)
+    generation_profile: str = Field(default="lab_safe")
     backend: str = Field(default="ollama")
     ollama_host: str = Field(default=DEFAULT_OLLAMA_HOST)
     ollama_model: str = Field(default=DEFAULT_MODELS["ollama"])
@@ -37,6 +38,7 @@ async def generate(req: GenerateRequest):
             ollama_host=req.ollama_host,
             ollama_model=req.ollama_model,
             groq_api_key=req.groq_api_key,
+            generation_profile=req.generation_profile,
         )
     except Exception as err:
         raise HTTPException(status_code=502, detail=f"LLM 호출 실패: {err}") from err

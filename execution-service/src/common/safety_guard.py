@@ -10,7 +10,6 @@ import re
 import sys
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[3]))
 from shared.exceptions import SecurityError
@@ -237,6 +236,7 @@ def _resolve_simple_subshells(segment: str) -> str:
 
 # ── rm 감지: short 플래그(-rf, -r -f), long 플래그(--recursive) ──
 
+
 def _has_recursive_flag(segment: str) -> bool:
     """rm 명령에 recursive 플래그가 있는지 확인한다."""
     if re.search(r"--recursive", segment, re.IGNORECASE):
@@ -268,11 +268,27 @@ def _targets_root_or_system(segment: str) -> bool:
     return False
 
 
-_CRITICAL_SYSTEM_DIRS = frozenset({
-    "/bin", "/sbin", "/usr", "/lib", "/lib64", "/lib32",
-    "/etc", "/boot", "/dev", "/proc", "/sys", "/root",
-    "/var", "/home", "/run", "/srv", "/snap",
-})
+_CRITICAL_SYSTEM_DIRS = frozenset(
+    {
+        "/bin",
+        "/sbin",
+        "/usr",
+        "/lib",
+        "/lib64",
+        "/lib32",
+        "/etc",
+        "/boot",
+        "/dev",
+        "/proc",
+        "/sys",
+        "/root",
+        "/var",
+        "/home",
+        "/run",
+        "/srv",
+        "/snap",
+    }
+)
 
 
 def _expand_braces(token: str) -> list[str]:
@@ -340,6 +356,7 @@ def _is_system_path(token: str) -> bool:
         parts = token.split("/", 2)
         if len(parts) >= 2 and ("?" in parts[1] or "*" in parts[1] or "[" in parts[1]):
             import fnmatch
+
             for crit_dir in _CRITICAL_SYSTEM_DIRS:
                 crit_first = crit_dir.split("/", 2)[1]
                 if fnmatch.fnmatch(crit_first, parts[1]):
@@ -369,71 +386,138 @@ def _get_command_name(segment: str) -> str:
     """
     tokens = segment.strip().split()
     skip_prefixes = {
-        "sudo", "su", "env", "nice", "nohup", "time", "strace",
-        "exec", "command", "builtin", "busybox", "doas", "pkexec", "runuser",
+        "sudo",
+        "su",
+        "env",
+        "nice",
+        "nohup",
+        "time",
+        "strace",
+        "exec",
+        "command",
+        "builtin",
+        "busybox",
+        "doas",
+        "pkexec",
+        "runuser",
         # Shell interpreters (bash -c CMD 등)
-        "bash", "sh", "zsh", "dash", "ksh", "csh", "ash",
+        "bash",
+        "sh",
+        "zsh",
+        "dash",
+        "ksh",
+        "csh",
+        "ash",
         # 기타 prefix 명령
-        "eval", "xargs", "coproc",
+        "eval",
+        "xargs",
+        "coproc",
         # 명령 래퍼 유틸리티
-        "setsid", "fakeroot", "watch", "sg",
-        "timeout", "chroot", "taskset",
+        "setsid",
+        "fakeroot",
+        "watch",
+        "sg",
+        "timeout",
+        "chroot",
+        "taskset",
         # 네임스페이스/스케줄링 래퍼
-        "unshare", "nsenter", "chrt", "ionice", "stdbuf", "numactl", "schedtool",
+        "unshare",
+        "nsenter",
+        "chrt",
+        "ionice",
+        "stdbuf",
+        "numactl",
+        "schedtool",
         # 추적/디버그 래퍼
-        "script", "ltrace", "valgrind",
+        "script",
+        "ltrace",
+        "valgrind",
         # 시그널 핸들러 (trap COMMAND SIGNAL — COMMAND를 검사해야 함)
         "trap",
         # Shell function definition (function NAME { ... })
         "function",
         # Shell control-flow keywords / subshell / redirection
-        "if", "while", "until", "case", "for", "select",
-        "then", "else", "do", "elif", "in", "esac", "fi", "done",
-        "{", "}", "(", ")",
-        "<<<", "<<",
+        "if",
+        "while",
+        "until",
+        "case",
+        "for",
+        "select",
+        "then",
+        "else",
+        "do",
+        "elif",
+        "in",
+        "esac",
+        "fi",
+        "done",
+        "{",
+        "}",
+        "(",
+        ")",
+        "<<<",
+        "<<",
     }
     # prefix 명령의 short 플래그 중 다음 토큰을 인자로 취하는 마지막 문자 (전역)
     # sudo/doas: -u USER, -g GROUP / sudo: -C fd, -D dir
     _arg_flag_chars = frozenset("ugCD")
     # prefix 명령의 long 플래그 중 다음 토큰을 인자로 취하는 플래그
-    _long_arg_flags = frozenset({
-        "--user", "--group", "--host", "--role", "--type",
-        "--prompt", "--close-from", "--chdir", "--other-user",
-        "--adjustment",       # nice
-        "--signal", "--kill-after",  # timeout
-        "--target",           # nsenter
-        "--class", "--classdata",  # ionice
-        "--root", "--wd", "--map-user", "--map-group",  # unshare
-        "--output", "--input", "--error",  # stdbuf
-        "--cpunodebind", "--membind", "--physcpubind",  # numactl
-        "--userspec",         # chroot
-        "--trace",            # strace
-    })
+    _long_arg_flags = frozenset(
+        {
+            "--user",
+            "--group",
+            "--host",
+            "--role",
+            "--type",
+            "--prompt",
+            "--close-from",
+            "--chdir",
+            "--other-user",
+            "--adjustment",  # nice
+            "--signal",
+            "--kill-after",  # timeout
+            "--target",  # nsenter
+            "--class",
+            "--classdata",  # ionice
+            "--root",
+            "--wd",
+            "--map-user",
+            "--map-group",  # unshare
+            "--output",
+            "--input",
+            "--error",  # stdbuf
+            "--cpunodebind",
+            "--membind",
+            "--physcpubind",  # numactl
+            "--userspec",  # chroot
+            "--trace",  # strace
+        }
+    )
     # 특정 prefix 명령에서만 인자를 취하는 short 플래그
     _cmd_specific_arg_chars: dict[str, frozenset[str]] = {
-        "sudo": frozenset("p"),      # -p PROMPT
-        "nice": frozenset("n"),      # -n NICENESS
+        "sudo": frozenset("p"),  # -p PROMPT
+        "nice": frozenset("n"),  # -n NICENESS
         "strace": frozenset("opeP"),  # -o FILE, -p PID, -e EXPR, -P PATH
-        "doas": frozenset("a"),      # -a STYLE
-        "exec": frozenset("a"),      # -a NAME
+        "doas": frozenset("a"),  # -a STYLE
+        "exec": frozenset("a"),  # -a NAME
         "timeout": frozenset("sk"),  # -s SIGNAL, -k SECONDS
-        "ionice": frozenset("cn"),   # -c CLASS, -n NICENESS
+        "ionice": frozenset("cn"),  # -c CLASS, -n NICENESS
         "stdbuf": frozenset("ieo"),  # -i MODE, -e MODE, -o MODE
-        "nsenter": frozenset("t"),   # -t PID
+        "nsenter": frozenset("t"),  # -t PID
         "ltrace": frozenset("oespL"),  # -o FILE, -e EXPR, -s STRSIZE, -p PID, -L LIB
         "xargs": frozenset("IELnPd"),  # -I REPLACE, -E EOF, -L LINES, -n MAX, -P PROCS, -d DELIM
-        "watch": frozenset("n"),     # -n SECONDS
+        "watch": frozenset("n"),  # -n SECONDS
         "schedtool": frozenset("npa"),  # -n NICE, -p PID, -a AFFINITY
         "unshare": frozenset("SG"),  # -S UID (map-user), -G GID (map-group)
     }
     # su는 positional USER 인자를 취함: su [opts] [-] [user] [-c cmd]
     # su 뒤의 첫 번째 positional 토큰은 username이므로 건너뛰되,
     # -c 플래그를 만나면 username이 생략된 것이므로 즉시 리셋한다.
-    _SU_LIKE_CMDS = frozenset({"su", "runuser", "sg"})
+    su_like_cmds = frozenset({"su", "runuser", "sg"})
     # timeout/chroot/taskset/chrt: 첫 번째 positional 인자(기간/디렉토리/마스크/우선순위)를 건너뛴다
     # function: function NAME { ... } — 함수 이름을 건너뛴다
     # case: case WORD in ... — WORD를 건너뛴다
-    _SKIP_ONE_POS_CMDS = frozenset({"timeout", "chroot", "taskset", "chrt", "function", "case"})
+    skip_one_pos_cmds = frozenset({"timeout", "chroot", "taskset", "chrt", "function", "case"})
     su_skip_username = False
     skip_one_positional = False
     skip_next = False
@@ -451,12 +535,14 @@ def _get_command_name(segment: str) -> str:
             # su 모드에서 -c를 만나면 username이 생략된 것 → 리셋
             if su_skip_username and flag_chars and "c" in flag_chars:
                 su_skip_username = False
-            if flag_chars and flag_chars[-1] in _arg_flag_chars:
-                skip_next = True
-            elif (
-                current_prefix in _cmd_specific_arg_chars
-                and flag_chars
-                and flag_chars[-1] in _cmd_specific_arg_chars[current_prefix]
+            if (
+                flag_chars
+                and flag_chars[-1] in _arg_flag_chars
+                or (
+                    current_prefix in _cmd_specific_arg_chars
+                    and flag_chars
+                    and flag_chars[-1] in _cmd_specific_arg_chars[current_prefix]
+                )
             ):
                 skip_next = True
             continue
@@ -473,10 +559,7 @@ def _get_command_name(segment: str) -> str:
         if re.match(r"^[^\s=]+\(\)\{?$", token):
             continue
         # 함수 정의 look-ahead: f () — 다음 토큰이 (){ 또는 ()이면 함수 정의
-        if (
-            i + 1 < len(tokens)
-            and re.match(r"^\(\)\{?$", tokens[i + 1])
-        ):
+        if i + 1 < len(tokens) and re.match(r"^\(\)\{?$", tokens[i + 1]):
             skip_next = True
             continue
         # case 패턴 건너뛰기: *), x), a|b) 등 — $() 서브쉘 제외
@@ -494,9 +577,9 @@ def _get_command_name(segment: str) -> str:
             continue
         if basename in skip_prefixes:
             current_prefix = basename
-            if basename in _SU_LIKE_CMDS:
+            if basename in su_like_cmds:
                 su_skip_username = True
-            elif basename in _SKIP_ONE_POS_CMDS:
+            elif basename in skip_one_pos_cmds:
                 skip_one_positional = True
             continue
         return basename
@@ -516,17 +599,17 @@ def _cmd_name_matches(cmd_name: str, target: str) -> bool:
     # glob 문자가 있으면 fnmatch로 검사
     if "*" in cmd_name or "?" in cmd_name or "[" in cmd_name:
         import fnmatch
+
         # 정확한 glob 매칭: target 전체가 패턴에 매칭
         if fnmatch.fnmatch(target, cmd_name):
             return True
         # prefix glob 매칭: 패턴의 앞부분이 target에 매칭 (mkfs → mk?s.ext4의 mk?s 부분)
-        if len(cmd_name) >= len(target):
-            if fnmatch.fnmatch(target, cmd_name[: len(target)]):
-                return True
+        if len(cmd_name) >= len(target) and fnmatch.fnmatch(target, cmd_name[: len(target)]):
+            return True
     return False
 
 
-def _check_rm_danger(segment: str) -> Optional[str]:
+def _check_rm_danger(segment: str) -> str | None:
     """rm 명령의 위험성을 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -571,7 +654,7 @@ _SHRED_BLOCK_DEVICES = re.compile(
 )
 
 
-def _check_shred_danger(segment: str) -> Optional[str]:
+def _check_shred_danger(segment: str) -> str | None:
     """shred 명령이 시스템 파일이나 블록 디바이스를 대상으로 하는지 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -599,13 +682,20 @@ _DD_BLOCK_DEVICES = re.compile(
 )
 
 
-_DD_SAFE_TARGETS = frozenset({
-    "/dev/null", "/dev/zero", "/dev/stdout", "/dev/stderr",
-    "/dev/stdin", "/dev/random", "/dev/urandom",
-})
+_DD_SAFE_TARGETS = frozenset(
+    {
+        "/dev/null",
+        "/dev/zero",
+        "/dev/stdout",
+        "/dev/stderr",
+        "/dev/stdin",
+        "/dev/random",
+        "/dev/urandom",
+    }
+)
 
 
-def _check_dd_danger(segment: str) -> Optional[str]:
+def _check_dd_danger(segment: str) -> str | None:
     """dd 명령이 블록 디바이스 또는 시스템 파일에 쓰는지 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -654,7 +744,7 @@ _FORK_BOMB_SCRIPT = re.compile(
 )
 
 
-def _check_fork_bomb(segment: str) -> Optional[str]:
+def _check_fork_bomb(segment: str) -> str | None:
     """fork bomb 패턴을 검사한다."""
     stripped = _strip_quotes_and_escapes(segment)
     if _FORK_BOMB_COLON.search(stripped):
@@ -687,7 +777,7 @@ def _is_dangerous_octal_mode(segment: str) -> bool:
     return bool(digits[1] & 0o2 or digits[2] & 0o2)
 
 
-def _check_chmod_danger(segment: str) -> Optional[str]:
+def _check_chmod_danger(segment: str) -> str | None:
     """chmod -R 777 / 변형을 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -697,13 +787,16 @@ def _check_chmod_danger(segment: str) -> Optional[str]:
         return None
 
     has_recursive = bool(
-        re.search(r"--recursive", stripped, re.IGNORECASE)
-        or re.search(r"-[a-zA-Z]*R", stripped)
+        re.search(r"--recursive", stripped, re.IGNORECASE) or re.search(r"-[a-zA-Z]*R", stripped)
     )
     has_dangerous_perm = bool(
         _is_dangerous_octal_mode(stripped)
-        or re.search(r"[uago][+=][rwxst]+", stripped)  # u+/a+/g+/o+ 또는 u=/a=/g=/o= (권한 추가/설정)
-        or re.search(r"(?<![a-zA-Z])[+=][rwxst]+", stripped)  # bare +w, =rwx 등 (prefix 없는 권한 추가)
+        or re.search(
+            r"[uago][+=][rwxst]+", stripped
+        )  # u+/a+/g+/o+ 또는 u=/a=/g=/o= (권한 추가/설정)
+        or re.search(
+            r"(?<![a-zA-Z])[+=][rwxst]+", stripped
+        )  # bare +w, =rwx 등 (prefix 없는 권한 추가)
         or re.search(r"\+s", stripped)  # setuid/setgid 설정 (+s만, -s는 제거이므로 안전)
     )
     targets_root = False
@@ -728,7 +821,7 @@ def _check_chmod_danger(segment: str) -> Optional[str]:
 # ── find -delete 감지 ──
 
 
-def _check_find_danger(segment: str) -> Optional[str]:
+def _check_find_danger(segment: str) -> str | None:
     """find -delete, -exec rm 등 대량 삭제 액션을 검사한다."""
     stripped = _strip_quotes_and_escapes(segment)
     cmd_name = _get_command_name(stripped)
@@ -770,7 +863,7 @@ _REDIRECT_BLOCK_DEVICES = re.compile(
 )
 
 
-def _check_redirect_danger(segment: str) -> Optional[str]:
+def _check_redirect_danger(segment: str) -> str | None:
     """셸 리다이렉션이 블록 디바이스 또는 시스템 파일을 대상으로 하는지 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -788,9 +881,9 @@ def _check_redirect_danger(segment: str) -> Optional[str]:
             return "리다이렉션으로 시스템 파일 덮어쓰기"
 
     # :> (truncation) 연산자
-    m = re.match(r"^:>\s*(\S+)", stripped)
-    if m:
-        target = m.group(1)
+    truncate_match = re.match(r"^:>\s*(\S+)", stripped)
+    if truncate_match:
+        target = truncate_match.group(1)
         if _is_system_path(target):
             return "리다이렉션으로 시스템 파일 덮어쓰기"
         if _REDIRECT_BLOCK_DEVICES.search(f"> {target}"):
@@ -801,11 +894,21 @@ def _check_redirect_danger(segment: str) -> Optional[str]:
 
 # ── 디스크 파괴 도구 감지: wipefs, blkdiscard, mkswap 등 ──
 
-_DISK_TOOL_CMDS = frozenset({
-    "wipefs", "blkdiscard", "mkswap", "sfdisk", "cfdisk",
-    "fdisk", "parted", "gdisk", "sgdisk",
-    "hdparm", "badblocks",
-})
+_DISK_TOOL_CMDS = frozenset(
+    {
+        "wipefs",
+        "blkdiscard",
+        "mkswap",
+        "sfdisk",
+        "cfdisk",
+        "fdisk",
+        "parted",
+        "gdisk",
+        "sgdisk",
+        "hdparm",
+        "badblocks",
+    }
+)
 
 _DISK_BLOCK_DEVICES = re.compile(
     r"/dev/(?:sd|hd|vd|xvd|nvme|mmcblk|md|dm-|loop|mapper/)\w*",
@@ -813,7 +916,7 @@ _DISK_BLOCK_DEVICES = re.compile(
 )
 
 
-def _check_disk_tool_danger(segment: str) -> Optional[str]:
+def _check_disk_tool_danger(segment: str) -> str | None:
     """디스크 파괴 도구가 블록 디바이스를 대상으로 하는지 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -828,7 +931,7 @@ def _check_disk_tool_danger(segment: str) -> Optional[str]:
 # ── chown 감지: 재귀적 소유권 변경 ──
 
 
-def _check_chown_danger(segment: str) -> Optional[str]:
+def _check_chown_danger(segment: str) -> str | None:
     """chown -R이 시스템 경로를 대상으로 하는지 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -837,8 +940,7 @@ def _check_chown_danger(segment: str) -> Optional[str]:
         return None
 
     has_recursive = bool(
-        re.search(r"--recursive", stripped, re.IGNORECASE)
-        or re.search(r"-[a-zA-Z]*R", stripped)
+        re.search(r"--recursive", stripped, re.IGNORECASE) or re.search(r"-[a-zA-Z]*R", stripped)
     )
     if not has_recursive:
         return None
@@ -861,7 +963,7 @@ def _check_chown_danger(segment: str) -> Optional[str]:
 # ── truncate 감지: 시스템 파일/블록 디바이스 트렁케이트 ──
 
 
-def _check_truncate_danger(segment: str) -> Optional[str]:
+def _check_truncate_danger(segment: str) -> str | None:
     """truncate 명령이 시스템 파일이나 블록 디바이스를 대상으로 하는지 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -893,7 +995,7 @@ def _check_truncate_danger(segment: str) -> Optional[str]:
 # ── tee 감지: 시스템 파일/블록 디바이스에 쓰기 ──
 
 
-def _check_tee_danger(segment: str) -> Optional[str]:
+def _check_tee_danger(segment: str) -> str | None:
     """tee 명령이 시스템 파일이나 블록 디바이스에 쓰는지 검사한다."""
     normalized = _normalize_path(segment)
     stripped = _strip_quotes_and_escapes(normalized)
@@ -934,8 +1036,8 @@ class SafetyGuard:
 
     def __init__(
         self,
-        extra_blocked: Optional[list[tuple[re.Pattern[str], str]]] = None,
-        extra_vm_only: Optional[list[tuple[re.Pattern[str], str]]] = None,
+        extra_blocked: list[tuple[re.Pattern[str], str]] | None = None,
+        extra_vm_only: list[tuple[re.Pattern[str], str]] | None = None,
     ) -> None:
         self._extra_blocked_patterns: list[tuple[re.Pattern[str], str]] = []
         self._vm_only = list(VM_ONLY_PATTERNS)
@@ -944,7 +1046,7 @@ class SafetyGuard:
         if extra_vm_only:
             self._vm_only.extend(extra_vm_only)
 
-    def _check_segment(self, segment: str) -> Optional[SafetyResult]:
+    def _check_segment(self, segment: str) -> SafetyResult | None:
         """단일 명령어 세그먼트를 검사한다."""
         # 사전 검사: 인코딩된 구분자(\x3b=;, \x0a=\n 등)가 디코딩 후 명령 경계를 생성할 수 있음
         # 디코딩이 텍스트를 실제로 변경한 경우에만 재분할 (이미 분할된 정상 명령 보호)
@@ -974,7 +1076,7 @@ class SafetyGuard:
                 expanded = _expand_braces(token)
                 if len(expanded) > 1:
                     before = tokens_list[:i]
-                    after = tokens_list[i + 1:]
+                    after = tokens_list[i + 1 :]
                     expanded_cmd = " ".join(before + expanded + after)
                     result = self._check_segment(expanded_cmd)
                     if result is not None:
@@ -999,9 +1101,7 @@ class SafetyGuard:
             )
 
         # eval/bash -c 변수 간접 실행은 정적 검증이 어려워 차단
-        if _EVAL_VAR_INDIRECT_RE.search(stripped) or _SHELL_C_VAR_INDIRECT_RE.search(
-            stripped
-        ):
+        if _EVAL_VAR_INDIRECT_RE.search(stripped) or _SHELL_C_VAR_INDIRECT_RE.search(stripped):
             return SafetyResult(
                 verdict=CommandVerdict.BLOCK,
                 reason="차단된 명령어: 변수 기반 간접 실행(eval/bash -c) — 검증 불가",

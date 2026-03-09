@@ -7,8 +7,9 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any, cast
 
-import docker
+import docker as docker_module  # type: ignore[import-untyped]
 import structlog
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -16,6 +17,7 @@ from shared.exceptions import DockerError
 from shared.models import ExecutionMode, ExecutionStatus, StepResult, TestStep
 
 logger = structlog.get_logger(__name__)
+docker = cast(Any, docker_module)
 
 # docker-compose에서 생성하는 컨테이너/네트워크 이름
 ATTACKER_CONTAINER = "sim-attacker"
@@ -24,6 +26,8 @@ COMPOSE_DIR = str(Path(__file__).resolve().parents[2] / "docker")
 _DOCKER_CLIENT_TIMEOUT = 300  # Docker API 타임아웃 (초)
 _MAX_OUTPUT_BYTES = 1_048_576  # 출력 최대 크기 (1MB)
 _HOST_TIMEOUT_GRACE = 10  # 호스트 측 타임아웃 추가 여유 (초)
+_SERVICE_READY_TIMEOUT = 60  # 컨테이너 내부 서비스(HTTP/SSH) 준비 대기 (초)
+_SERVICE_READY_POLL_INTERVAL = 1  # readiness polling 간격 (초)
 
 
 class DockerExecutor:
@@ -53,8 +57,7 @@ class DockerExecutor:
 
     def validate_runtime_readiness(self) -> None:
         """Docker 실행에 필요한 런타임 준비 상태를 점검한다."""
-        if shutil.which("docker-compose") is None:
-            raise DockerError("docker-compose 바이너리를 찾을 수 없음")
+        self._compose_base_cmd()
         try:
             self._client.ping()
         except docker.errors.DockerException as e:
@@ -62,22 +65,15 @@ class DockerExecutor:
 
     def start_environment(self) -> None:
         """docker-compose up -d로 환경을 시작."""
-        import subprocess
-
         logger.info("docker_environment_starting", compose_dir=COMPOSE_DIR)
-        result = subprocess.run(
-            ["docker-compose", "up", "-d"],
-            cwd=COMPOSE_DIR,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        result = self._run_compose(["up", "-d"], timeout=120)
         if result.returncode != 0:
-            raise DockerError(f"docker-compose up 실패: {result.stderr}")
+            raise DockerError(f"docker compose up 실패: {result.stderr}")
 
         # 서비스 시작 대기
         for _ in range(10):
             if self.is_environment_running():
+                self._wait_for_service_readiness()
                 logger.info("docker_environment_started")
                 return
             time.sleep(1)
@@ -86,19 +82,32 @@ class DockerExecutor:
 
     def stop_environment(self) -> None:
         """docker-compose down -v로 환경을 정리."""
-        import subprocess
-
         logger.info("docker_environment_stopping", compose_dir=COMPOSE_DIR)
-        result = subprocess.run(
-            ["docker-compose", "down", "-v"],
-            cwd=COMPOSE_DIR,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        result = self._run_compose(["down", "-v"], timeout=60)
         if result.returncode != 0:
             logger.warning("docker_compose_down_failed", stderr=result.stderr)
         logger.info("docker_environment_stopped")
+
+    @staticmethod
+    def _compose_base_cmd() -> list[str]:
+        """Return available Docker Compose command."""
+        if shutil.which("docker-compose") is not None:
+            return ["docker-compose"]
+        if shutil.which("docker") is not None:
+            return ["docker", "compose"]
+        raise DockerError("docker compose 바이너리를 찾을 수 없음")
+
+    def _run_compose(self, args: list[str], *, timeout: int) -> Any:
+        """Run docker compose command with shared cwd/settings."""
+        import subprocess
+
+        return subprocess.run(
+            [*self._compose_base_cmd(), *args],
+            cwd=COMPOSE_DIR,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
 
     def execute_step(self, step: TestStep, timeout: int = 60) -> StepResult:
         """개별 공격 단계를 실행한다.
@@ -197,13 +206,13 @@ class DockerExecutor:
             )
 
     @staticmethod
-    def _exec_with_timeout(container, command: str, timeout: int):
+    def _exec_with_timeout(container, command: str, timeout: int) -> Any:
         """호스트 측 타임아웃으로 exec_run을 실행한다.
 
         컨테이너 내부의 timeout 명령이 실패하더라도 호스트에서 데드라인을 보장한다.
         타임아웃 시 None을 반환한다.
         """
-        result_holder: list = [None, None]  # [exec_result, exception]
+        result_holder: list[Any] = [None, None]  # [exec_result, exception]
 
         def run():
             try:
@@ -236,7 +245,38 @@ class DockerExecutor:
         }
         result = mapping.get(target)
         if result is None:
-            raise ValueError(
-                f"알 수 없는 target: '{target}'. 허용 값: {list(mapping.keys())}"
-            )
+            raise ValueError(f"알 수 없는 target: '{target}'. 허용 값: {list(mapping.keys())}")
         return result
+
+    def _wait_for_service_readiness(self) -> None:
+        """Wait until victim HTTP CGI and SSH are usable from attacker."""
+        deadline = time.monotonic() + _SERVICE_READY_TIMEOUT
+        while time.monotonic() < deadline:
+            if self._probe_http_cgi_ready() and self._probe_ssh_ready():
+                return
+            time.sleep(_SERVICE_READY_POLL_INTERVAL)
+        raise DockerError("컨테이너는 실행 중이지만 victim HTTP/SSH readiness 대기 타임아웃")
+
+    def _probe_http_cgi_ready(self) -> bool:
+        return self._probe_from_attacker(
+            "curl -fsS 'http://10.10.0.3/cgi-bin/cmd.sh?cmd=echo+ready' | grep -q '^ready$'"
+        )
+
+    def _probe_ssh_ready(self) -> bool:
+        return self._probe_from_attacker(
+            "sshpass -p 'password123' ssh -o StrictHostKeyChecking=no -o ConnectTimeout=3 victim@10.10.0.3 'echo ready' | grep -q '^ready$'"
+        )
+
+    def _probe_from_attacker(self, command: str) -> bool:
+        try:
+            container = self._client.containers.get(ATTACKER_CONTAINER)
+            result = cast(
+                Any,
+                container.exec_run(
+                    cmd=["timeout", "5", "bash", "-lc", command],
+                    demux=True,
+                ),
+            )
+            return bool(getattr(result, "exit_code", 1) == 0)
+        except Exception:
+            return False

@@ -23,6 +23,7 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 import structlog
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -33,10 +34,9 @@ from pydantic import BaseModel, Field
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from orchestrator.execution_orchestrator import ExecutionOrchestrator
 from shared.exceptions import DockerError, SimulatorException
 from shared.models import ExecuteRequest, ExecutionOptions, ExecutionResult, ExecutionStatus
-
-from orchestrator.execution_orchestrator import ExecutionOrchestrator
 
 logger = structlog.get_logger(__name__)
 
@@ -79,6 +79,7 @@ def _resolve_playbook_path(filename: str) -> Path:
 
 class FileExecuteRequest(BaseModel):
     """파일 기반 Playbook 실행 옵션."""
+
     options: ExecutionOptions = Field(default_factory=ExecutionOptions)
     variables: dict[str, str] = Field(default_factory=dict)
 
@@ -91,8 +92,7 @@ async def _preflight_error_response(request: ExecuteRequest) -> JSONResponse | N
         return None
 
     has_validation_issue = any(
-        issue.get("code") == "UNRESOLVED_TEMPLATE_VARIABLES"
-        for issue in issues
+        issue.get("code") == "UNRESOLVED_TEMPLATE_VARIABLES" for issue in issues
     )
     if has_validation_issue:
         status_code = 422
@@ -169,16 +169,16 @@ async def execute(request: ExecuteRequest) -> ExecutionResult | JSONResponse:
         return result
     except DockerError as e:
         logger.error("docker_error", error=str(e))
-        raise HTTPException(status_code=503, detail="Docker 환경 오류가 발생했습니다.")
+        raise HTTPException(status_code=503, detail="Docker 환경 오류가 발생했습니다.") from e
     except SimulatorException as e:
         logger.error("simulator_error", error=str(e))
-        raise HTTPException(status_code=500, detail="실행 중 내부 오류가 발생했습니다.")
+        raise HTTPException(status_code=500, detail="실행 중 내부 오류가 발생했습니다.") from e
     except Exception as e:
         logger.error("unexpected_error", error=str(e), error_type=type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="예상치 못한 내부 오류가 발생했습니다.",
-        )
+        ) from e
 
 
 @app.get("/api/executions")
@@ -202,8 +202,8 @@ async def list_executions(
         status_value = status.strip().lower()
         try:
             status_filter = ExecutionStatus(status_value)
-        except ValueError:
-            raise HTTPException(status_code=400, detail=f"지원하지 않는 status: {status}")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=f"지원하지 않는 status: {status}") from e
 
     filtered = [r for r in results if status_filter is None or r.status == status_filter]
     filtered.sort(key=lambda r: r.started_at, reverse=True)
@@ -239,7 +239,7 @@ async def get_status(exec_id: str) -> ExecutionResult:
     result = await loop.run_in_executor(None, orchestrator.get_execution, exec_id)
     if result is None:
         raise HTTPException(status_code=404, detail=f"실행 ID를 찾을 수 없음: {exec_id}")
-    return result
+    return cast(ExecutionResult, result)
 
 
 @app.delete("/api/executions/{exec_id}")
@@ -292,10 +292,12 @@ async def setup_environment() -> dict:
         return {"status": "started", "message": "Docker 환경이 시작되었습니다."}
     except DockerError as e:
         logger.error("docker_setup_error", error=str(e))
-        raise HTTPException(status_code=503, detail="Docker 환경 시작 중 오류가 발생했습니다.")
+        raise HTTPException(
+            status_code=503, detail="Docker 환경 시작 중 오류가 발생했습니다."
+        ) from e
     except Exception as e:
         logger.error("environment_setup_error", error=str(e))
-        raise HTTPException(status_code=500, detail="환경 생성 중 내부 오류가 발생했습니다.")
+        raise HTTPException(status_code=500, detail="환경 생성 중 내부 오류가 발생했습니다.") from e
 
 
 @app.delete("/api/environments/{env_id}")
@@ -311,10 +313,10 @@ async def teardown_environment(env_id: str) -> dict:
         # 활성 실행 메시지만 사용자에게 전달, 그 외는 일반 오류
         detail = str(e) if "활성 실행" in str(e) else "환경 정리 중 Docker 오류가 발생했습니다."
         status = 409 if "활성 실행" in str(e) else 503
-        raise HTTPException(status_code=status, detail=detail)
+        raise HTTPException(status_code=status, detail=detail) from e
     except Exception as e:
         logger.error("environment_teardown_error", error=str(e))
-        raise HTTPException(status_code=500, detail="환경 정리 중 내부 오류가 발생했습니다.")
+        raise HTTPException(status_code=500, detail="환경 정리 중 내부 오류가 발생했습니다.") from e
 
 
 # ── Playbooks ──
@@ -386,13 +388,13 @@ async def execute_playbook_file(
         return result
     except ValueError as e:
         logger.error("playbook_parse_error", filename=filename, error=str(e))
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except DockerError as e:
         logger.error("docker_error_file_execute", filename=filename, error=str(e))
-        raise HTTPException(status_code=503, detail="Docker 환경 오류가 발생했습니다.")
+        raise HTTPException(status_code=503, detail="Docker 환경 오류가 발생했습니다.") from e
     except SimulatorException as e:
         logger.error("simulator_error_file_execute", filename=filename, error=str(e))
-        raise HTTPException(status_code=500, detail="실행 중 내부 오류가 발생했습니다.")
+        raise HTTPException(status_code=500, detail="실행 중 내부 오류가 발생했습니다.") from e
     except HTTPException:
         raise
     except Exception as e:
@@ -400,7 +402,7 @@ async def execute_playbook_file(
         raise HTTPException(
             status_code=500,
             detail="예상치 못한 내부 오류가 발생했습니다.",
-        )
+        ) from e
 
 
 # ── Logs ──
@@ -445,9 +447,7 @@ async def stream_logs(exec_id: str) -> StreamingResponse:
 
         for _ in range(_SSE_MAX_ITERATIONS):  # 최대 10분 (1초 간격)
             loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(
-                None, orchestrator.get_execution, exec_id
-            )
+            result = await loop.run_in_executor(None, orchestrator.get_execution, exec_id)
             emitted_event = False
             if result is None:
                 yield f"event: error\ndata: 실행 ID를 찾을 수 없음: {safe_id}\n\n"
