@@ -80,6 +80,17 @@ def test_index_success(client, mock_api: MagicMock) -> None:
     assert "execution-service" in html
 
 
+def test_index_respects_forwarded_prefix(client, mock_api: MagicMock) -> None:
+    _seed_default_api(mock_api)
+
+    response = client.get("/", headers={"X-Forwarded-Prefix": "/ops"})
+    html = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert 'href="/ops/executions"' in html
+    assert 'href="/ops/static/css/app.css"' in html
+
+
 def test_index_service_down(client, mock_api: MagicMock) -> None:
     _seed_default_api(mock_api)
     mock_api.health.side_effect = ApiClientError("connection refused")
@@ -189,6 +200,16 @@ def test_events_proxy_stream(client, mock_api: MagicMock) -> None:
     assert response.mimetype == "text/event-stream"
     assert "event: status" in body
     assert "event: done" in body
+
+
+def test_execution_detail_uses_prefixed_events_url(client, mock_api: MagicMock) -> None:
+    _seed_default_api(mock_api)
+
+    response = client.get("/executions/abc12345", headers={"X-Forwarded-Prefix": "/ops"})
+    html = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert 'window.__EVENTS_URL__ = "/ops/events/abc12345";' in html
 
 
 def test_heatmap_success(client, mock_api: MagicMock) -> None:
