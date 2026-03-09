@@ -101,6 +101,10 @@ test-unit-fast: ## 유닛 테스트 병렬 실행 (xdist)
 test-dash: ## Dashboard 테스트만
 	cd dashboard && $(PYTHON) -m pytest tests/ -v
 
+.PHONY: test-e2e-script
+test-e2e-script: ## E2E 스모크 스크립트 단위 테스트
+	$(PYTHON) -m pytest execution-service/tests/unit/test_e2e_script.py -v
+
 .PHONY: test-rerun
 test-rerun: ## 실패 테스트 1회 자동 재시도 (rerunfailures)
 	$(PYTHON) -m pytest -o addopts="-v --tb=short -p rerunfailures" --reruns 1 --reruns-delay 1
@@ -197,6 +201,10 @@ db-seed-mitre: ## mitre_techniques 시드만 재적재
 .PHONY: run-dashboard
 run-dashboard: ## Dashboard 실행 (포트 8080)
 	cd dashboard && $(PYTHON) -m flask --app app run --host 0.0.0.0 --port 8080
+
+.PHONY: e2e-smoke
+e2e-smoke: ## Execution Service -> Dashboard E2E 스모크 테스트
+	bash scripts/e2e_test.sh
 
 # ============================================================================
 # Git

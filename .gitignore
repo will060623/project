@@ -44,6 +44,7 @@ core-service/data/attack/enterprise-attack.json
 
 # Execution logs (generated at runtime)
 execution-service/data/logs/*.json
+data/evidence/
 
 # VM images & build artifacts
 execution-service/vm/**/*.qcow2
