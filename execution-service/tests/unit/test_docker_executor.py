@@ -263,6 +263,40 @@ class TestDockerExecutor:
             mock_wait.assert_called_once()
 
     @patch("docker.from_env")
+    def test_start_environment_timeout_includes_container_statuses(
+        self,
+        mock_from_env: MagicMock,
+    ) -> None:
+        """컨테이너가 올라오지 않으면 상태 요약을 포함한 오류를 반환해야 한다."""
+        from unittest.mock import patch as patch2
+
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        mock_result = MagicMock(returncode=0, stderr="")
+
+        with (
+            patch2.object(executor, "_run_compose", return_value=mock_result),
+            patch2.object(executor, "is_environment_running", return_value=False),
+            patch2.object(
+                executor,
+                "_container_statuses",
+                return_value={"sim-attacker": "created", "sim-victim": "missing"},
+            ),
+            patch2("docker_executor.docker_executor.time.sleep", return_value=None),
+            patch2(
+                "docker_executor.docker_executor.time.monotonic",
+                side_effect=[0.0, 10.0, 20.0, 30.0, 40.0, 61.0],
+            ),
+            pytest.raises(Exception, match="sim-attacker.*created"),
+        ):
+            executor.start_environment()
+
+    @patch("docker.from_env")
     def test_probe_from_attacker_treats_exit_code_zero_as_ready(
         self, mock_from_env: MagicMock
     ) -> None:
