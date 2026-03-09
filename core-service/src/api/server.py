@@ -172,7 +172,14 @@ def _json_error(message: str, status_code: int, *, details: Any | None = None):
 
 
 def _external_base_url() -> str:
-    base = str(request.url_root).rstrip("/")
+    forwarded_proto = (request.headers.get("X-Forwarded-Proto") or "").strip()
+    forwarded_host = (request.headers.get("X-Forwarded-Host") or "").strip()
+
+    if forwarded_proto and forwarded_host:
+        base = f"{forwarded_proto}://{forwarded_host}"
+    else:
+        base = str(request.url_root).rstrip("/")
+
     raw_prefix = (request.headers.get("X-Forwarded-Prefix") or "").strip()
     if not raw_prefix:
         return base
