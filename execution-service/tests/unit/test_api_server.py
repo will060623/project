@@ -104,6 +104,41 @@ class TestExecuteEndpoint:
         assert response.status_code == 500
         assert "내부 오류" in response.json()["detail"]
 
+    def test_execute_async_returns_exec_id_immediately(self, client) -> None:
+        """POST /api/execute/async는 RUNNING 상태와 exec_id를 즉시 반환해야 한다."""
+        from datetime import datetime, timezone
+
+        from api.server import orchestrator
+
+        running_result = ExecutionResult(
+            exec_id="async123",
+            scenario="Async Test",
+            status=ExecutionStatus.RUNNING,
+            started_at=datetime.now(timezone.utc),
+        )
+
+        with (
+            patch.object(orchestrator, "preflight_check", return_value=[]),
+            patch.object(orchestrator, "start_execution", return_value=running_result),
+        ):
+            response = client.post(
+                "/api/execute/async",
+                json={
+                    "playbook": {
+                        "scenario": "Async Test",
+                        "tests": [{"technique": "T1059", "command": "whoami", "target": "victim"}],
+                    }
+                },
+            )
+
+        assert response.status_code == 202
+        data = response.json()
+        assert data == {
+            "exec_id": "async123",
+            "scenario": "Async Test",
+            "status": "running",
+        }
+
     def test_execute_preflight_env_failure_returns_503(self, client) -> None:
         """사전 점검 실패 시 실행 전 503과 이슈 목록을 반환해야 한다."""
         from api.server import orchestrator

@@ -235,11 +235,48 @@ class ExecutionOrchestrator:
         Returns:
             ExecutionResult: 실행 결과.
         """
+        exec_id, playbook, started_at, running_result = self._create_running_execution(request)
+        try:
+            return self._execute_with_registered_id(
+                exec_id=exec_id,
+                request=request,
+                playbook=playbook,
+                started_at=started_at,
+            )
+        except Exception as e:
+            return self._finalize_unexpected_failure(
+                exec_id=exec_id,
+                playbook=playbook,
+                started_at=started_at,
+                steps=[],
+                error=e,
+            )
+
+    def start_execution(self, request: ExecuteRequest) -> ExecutionResult:
+        """실행을 백그라운드에서 시작하고 RUNNING 상태를 즉시 반환한다."""
+        exec_id, playbook, started_at, running_result = self._create_running_execution(request)
+        worker = threading.Thread(
+            target=self._execute_background,
+            kwargs={
+                "exec_id": exec_id,
+                "request": request,
+                "playbook": playbook,
+                "started_at": started_at,
+            },
+            name=f"execution-{exec_id[:8]}",
+            daemon=True,
+        )
+        worker.start()
+        return running_result.model_copy(deep=True)
+
+    def _create_running_execution(
+        self,
+        request: ExecuteRequest,
+    ) -> tuple[str, Playbook, datetime, ExecutionResult]:
+        """RUNNING 상태의 실행 레코드를 생성하고 등록한다."""
         exec_id = self._generate_exec_id()
         playbook = request.playbook
         started_at = datetime.now(timezone.utc)
-
-        # RUNNING 상태를 즉시 저장 (status 조회 가능하도록)
         running_result = ExecutionResult(
             exec_id=exec_id,
             scenario=playbook.scenario,
@@ -255,31 +292,73 @@ class ExecutionOrchestrator:
             scenario=playbook.scenario,
             total_steps=len(playbook.tests),
         )
+        return exec_id, playbook, started_at, running_result
 
+    def _execute_with_registered_id(
+        self,
+        *,
+        exec_id: str,
+        request: ExecuteRequest,
+        playbook: Playbook,
+        started_at: datetime,
+    ) -> ExecutionResult:
+        """이미 등록된 exec_id를 사용해 동기 실행을 완료한다."""
         steps: list[StepResult] = []
         all_success = True
+        return self._execute_inner(exec_id, request, playbook, started_at, steps, all_success)
 
+    def _execute_background(
+        self,
+        *,
+        exec_id: str,
+        request: ExecuteRequest,
+        playbook: Playbook,
+        started_at: datetime,
+    ) -> None:
+        """백그라운드 스레드에서 실행을 완료한다."""
         try:
-            return self._execute_inner(exec_id, request, playbook, started_at, steps, all_success)
+            self._execute_with_registered_id(
+                exec_id=exec_id,
+                request=request,
+                playbook=playbook,
+                started_at=started_at,
+            )
         except Exception as e:
-            # 사전 검사 등에서 예기치 않은 예외 발생 시 RUNNING 상태를 FAILED로 전환
-            logger.error("execute_unexpected_error", exec_id=exec_id, error=str(e))
-            finished_at = datetime.now(timezone.utc)
-            with self._lock:
-                result = ExecutionResult(
-                    exec_id=exec_id,
-                    scenario=playbook.scenario,
-                    status=ExecutionStatus.FAILED,
-                    started_at=started_at,
-                    finished_at=finished_at,
-                    steps=steps,
-                    total_duration_seconds=round((finished_at - started_at).total_seconds(), 2),
-                )
-                self._executions[exec_id] = result
-                self._cancelled.discard(exec_id)
-            self._evict_old_executions()
-            self._persist_result(result)
-            return result
+            self._finalize_unexpected_failure(
+                exec_id=exec_id,
+                playbook=playbook,
+                started_at=started_at,
+                steps=[],
+                error=e,
+            )
+
+    def _finalize_unexpected_failure(
+        self,
+        *,
+        exec_id: str,
+        playbook: Playbook,
+        started_at: datetime,
+        steps: list[StepResult],
+        error: Exception,
+    ) -> ExecutionResult:
+        """예상치 못한 예외로 RUNNING이 고착되지 않도록 FAILED로 마감한다."""
+        logger.error("execute_unexpected_error", exec_id=exec_id, error=str(error))
+        finished_at = datetime.now(timezone.utc)
+        with self._lock:
+            result = ExecutionResult(
+                exec_id=exec_id,
+                scenario=playbook.scenario,
+                status=ExecutionStatus.FAILED,
+                started_at=started_at,
+                finished_at=finished_at,
+                steps=steps,
+                total_duration_seconds=round((finished_at - started_at).total_seconds(), 2),
+            )
+            self._executions[exec_id] = result
+            self._cancelled.discard(exec_id)
+        self._evict_old_executions()
+        self._persist_result(result)
+        return result
 
     def _resolve_playbook_commands(
         self,
