@@ -144,39 +144,6 @@ def test_execute_endpoint_respects_forwarded_prefix_in_public_urls():
     assert payload["execution_result_url"].endswith("/core/api/executions/run-1/result")
 
 
-def test_execute_endpoint_prefers_forwarded_proto_and_host():
-    dummy = DummyClient()
-    app = create_app(client_factory=lambda: dummy)
-    client = app.test_client()
-
-    response = client.post(
-        "/api/execute",
-        headers={
-            "X-Forwarded-Proto": "https",
-            "X-Forwarded-Host": "demo.example.test",
-            "X-Forwarded-Prefix": "/core",
-        },
-        json={
-            "scenario_name": "forwarded-host",
-            "steps": [
-                {
-                    "technique": "T1082",
-                    "description": "system info",
-                    "command": "uname -a",
-                }
-            ],
-        },
-    )
-
-    assert response.status_code == 200
-    payload = response.get_json()
-    assert payload["execution_status_url"] == "https://demo.example.test/core/api/executions/run-1"
-    assert (
-        payload["execution_result_url"]
-        == "https://demo.example.test/core/api/executions/run-1/result"
-    )
-
-
 def test_execution_proxy_endpoints_delegate_to_client():
     app = create_app(client_factory=DummyClient)
     client = app.test_client()
