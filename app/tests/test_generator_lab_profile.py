@@ -69,6 +69,48 @@ def test_lab_safe_templates_replace_non_runnable_commands() -> None:
     assert step["execution_mode"] == "docker"
 
 
+def test_lab_safe_templates_override_semantically_misaligned_but_safe_commands() -> None:
+    scenario_dict = {
+        "scenario_name": "mismatch-demo",
+        "description": "demo",
+        "steps": [
+            {
+                "step": 1,
+                "technique": "T1049 - System Network Connections Discovery",
+                "description": "bad",
+                "parameters": {
+                    "command": "nmap -sS {{VICTIM_IP}}",
+                    "target": "attacker",
+                    "execution_mode": "docker",
+                    "expected_output": "Nmap scan report for {{VICTIM_IP}}",
+                },
+            },
+            {
+                "step": 2,
+                "technique": "T1083 - File and Directory Discovery",
+                "description": "bad",
+                "parameters": {
+                    "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=ls+/home/victim/confidential'",
+                    "target": "attacker",
+                    "execution_mode": "docker",
+                    "expected_output": "secrets.txt",
+                },
+            },
+        ],
+    }
+
+    normalized = _apply_lab_safe_templates(scenario_dict)
+    step_1 = normalized["steps"][0]
+    step_2 = normalized["steps"][1]
+
+    assert step_1["command"] == "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=ss+-ltn'"
+    assert step_1["expected_output"] == "LISTEN"
+
+    assert "sshpass" in step_2["command"]
+    assert "ls /home/victim/confidential" in step_2["command"]
+    assert step_2["expected_output"] == "secrets\\.txt"
+
+
 def test_lab_safe_ttp_selection_stays_within_runnable_allowlist() -> None:
     ttps = _select_ttps("recon docker lab", num_steps=4, generation_profile="lab_safe")
 

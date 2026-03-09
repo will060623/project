@@ -160,7 +160,7 @@ LAB_SAFE_TECHNIQUES: dict[str, dict[str, str]] = {
         "execution_mode": "docker",
     },
     "T1083": {
-        "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=ls+/home/victim/confidential'",
+        "command": "sshpass -p '{{VICTIM_PASSWORD}}' ssh -o StrictHostKeyChecking=no {{VICTIM_USER}}@{{VICTIM_IP}} 'ls /home/victim/confidential'",
         "target": "attacker",
         "expected_output": "secrets\\.txt",
         "execution_mode": "docker",
@@ -281,35 +281,18 @@ def _apply_lab_safe_templates(scenario_dict: dict[str, Any]) -> dict[str, Any]:
         template = LAB_SAFE_TECHNIQUES.get(technique_id)
 
         if template is not None:
-            current_command = str(updated.get("command") or parameters.get("command") or "").strip()
-            if not current_command or not _looks_lab_safe_command(current_command):
-                parameters["command"] = template["command"]
-            parameters.setdefault("command", template["command"])
-            updated["command"] = parameters["command"]
+            # In lab_safe mode, prefer deterministic template commands over free-form LLM output.
+            parameters["command"] = template["command"]
+            updated["command"] = template["command"]
 
-            target = str(updated.get("target") or parameters.get("target") or "").strip().lower()
-            if target not in {"attacker", "victim"}:
-                target = template["target"]
-            updated["target"] = target
-            parameters["target"] = target
+            updated["target"] = template["target"]
+            parameters["target"] = template["target"]
 
-            expected_output = str(
-                updated.get("expected_output") or parameters.get("expected_output") or ""
-            ).strip()
-            if not expected_output:
-                expected_output = template["expected_output"]
-            updated["expected_output"] = expected_output
-            parameters["expected_output"] = expected_output
+            updated["expected_output"] = template["expected_output"]
+            parameters["expected_output"] = template["expected_output"]
 
-            execution_mode = (
-                str(updated.get("execution_mode") or parameters.get("execution_mode") or "")
-                .strip()
-                .lower()
-            )
-            if execution_mode not in {"docker", "vm"}:
-                execution_mode = template["execution_mode"]
-            updated["execution_mode"] = execution_mode
-            parameters["execution_mode"] = execution_mode
+            updated["execution_mode"] = template["execution_mode"]
+            parameters["execution_mode"] = template["execution_mode"]
 
         updated["parameters"] = parameters
         normalized_steps.append(updated)
