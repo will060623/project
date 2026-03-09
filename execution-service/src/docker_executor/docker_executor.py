@@ -26,6 +26,7 @@ COMPOSE_DIR = str(Path(__file__).resolve().parents[2] / "docker")
 _DOCKER_CLIENT_TIMEOUT = 300  # Docker API 타임아웃 (초)
 _MAX_OUTPUT_BYTES = 1_048_576  # 출력 최대 크기 (1MB)
 _HOST_TIMEOUT_GRACE = 10  # 호스트 측 타임아웃 추가 여유 (초)
+_CONTAINER_START_TIMEOUT = 60  # compose up 이후 컨테이너 running 대기 (초)
 _SERVICE_READY_TIMEOUT = 60  # 컨테이너 내부 서비스(HTTP/SSH) 준비 대기 (초)
 _SERVICE_READY_POLL_INTERVAL = 1  # readiness polling 간격 (초)
 
@@ -70,15 +71,17 @@ class DockerExecutor:
         if result.returncode != 0:
             raise DockerError(f"docker compose up 실패: {result.stderr}")
 
-        # 서비스 시작 대기
-        for _ in range(10):
+        # 첫 기동/이미지 pull이 느린 서버를 고려해 running 상태를 충분히 기다린다.
+        deadline = time.monotonic() + _CONTAINER_START_TIMEOUT
+        while time.monotonic() < deadline:
             if self.is_environment_running():
                 self._wait_for_service_readiness()
                 logger.info("docker_environment_started")
                 return
             time.sleep(1)
 
-        raise DockerError("컨테이너 시작 타임아웃")
+        statuses = self._container_statuses()
+        raise DockerError(f"컨테이너 시작 타임아웃: {statuses}")
 
     def stop_environment(self) -> None:
         """docker-compose down -v로 환경을 정리."""
@@ -247,6 +250,18 @@ class DockerExecutor:
         if result is None:
             raise ValueError(f"알 수 없는 target: '{target}'. 허용 값: {list(mapping.keys())}")
         return result
+
+    def _container_statuses(self) -> dict[str, str]:
+        """attacker/victim 컨테이너 상태를 요약한다."""
+        statuses: dict[str, str] = {}
+        for name in (ATTACKER_CONTAINER, VICTIM_CONTAINER):
+            try:
+                statuses[name] = str(self._client.containers.get(name).status)
+            except docker.errors.NotFound:
+                statuses[name] = "missing"
+            except Exception as exc:  # pragma: no cover - diagnostic fallback
+                statuses[name] = f"error:{exc}"
+        return statuses
 
     def _wait_for_service_readiness(self) -> None:
         """Wait until victim HTTP CGI and SSH are usable from attacker."""
