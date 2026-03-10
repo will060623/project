@@ -172,6 +172,13 @@ textarea { resize: vertical; min-height: 60px; }
         <option value="10">10</option>
       </select>
 
+      <label>실행 프로필</label>
+      <select id="generation-profile">
+        <option value="lab_safe" selected>Docker Lab Safe</option>
+        <option value="hybrid_lab">Hybrid Lab (Docker + VM)</option>
+        <option value="vm_safe">VM Rootkit Lab</option>
+      </select>
+
       <label>LLM 백엔드</label>
       <select id="backend">
         <option value="ollama" selected>Ollama</option>
@@ -473,6 +480,7 @@ document.getElementById('btn-generate').addEventListener('click', async () => {
     attack_type:  document.getElementById('attack-type').value,
     target_os:    document.getElementById('target-os').value.trim(),
     num_steps:    parseInt(document.getElementById('num-steps').value),
+    generation_profile: document.getElementById('generation-profile').value,
     backend:      document.getElementById('backend').value,
     ollama_host:  document.getElementById('ollama-host').value,
     ollama_model: document.getElementById('ollama-model').value,

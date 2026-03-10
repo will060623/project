@@ -9,7 +9,9 @@ if str(APP_ROOT) not in sys.path:
 
 from llm.generator import (  # noqa: E402
     LAB_SAFE_TECHNIQUES,
+    VM_SAFE_TECHNIQUES,
     _apply_lab_safe_templates,
+    _apply_profile_templates,
     _scenario_to_dict,
     _select_ttps,
 )
@@ -116,3 +118,64 @@ def test_lab_safe_ttp_selection_stays_within_runnable_allowlist() -> None:
 
     assert ttps
     assert all(ttp.technique_id in LAB_SAFE_TECHNIQUES for ttp in ttps)
+
+
+def test_vm_safe_templates_replace_commands_with_vm_playbook_steps() -> None:
+    scenario_dict = {
+        "scenario_name": "vm-demo",
+        "description": "demo",
+        "steps": [
+            {
+                "step": 1,
+                "technique": "T1014 - Rootkit",
+                "description": "bad",
+                "parameters": {
+                    "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=whoami'",
+                    "target": "attacker",
+                    "execution_mode": "docker",
+                    "expected_output": "uid=",
+                },
+            }
+        ],
+    }
+
+    normalized = _apply_profile_templates(scenario_dict, generation_profile="vm_safe")
+    step = normalized["steps"][0]
+
+    assert "insmod /opt/modules/hello.ko" in step["command"]
+    assert step["target"] == "victim"
+    assert step["execution_mode"] == "vm"
+    assert "hello" in step["expected_output"]
+
+
+def test_vm_safe_ttp_selection_stays_within_vm_allowlist() -> None:
+    ttps = _select_ttps("kernel rootkit persistence", num_steps=3, generation_profile="vm_safe")
+
+    assert ttps
+    assert all(ttp.technique_id in VM_SAFE_TECHNIQUES for ttp in ttps)
+
+
+def test_hybrid_lab_templates_can_emit_vm_steps() -> None:
+    scenario_dict = {
+        "scenario_name": "hybrid-demo",
+        "description": "demo",
+        "steps": [
+            {
+                "step": 1,
+                "technique": "T1082 - System Information Discovery",
+                "description": "docker step",
+                "parameters": {},
+            },
+            {
+                "step": 2,
+                "technique": "T1014 - Rootkit",
+                "description": "vm step",
+                "parameters": {},
+            },
+        ],
+    }
+
+    normalized = _apply_profile_templates(scenario_dict, generation_profile="hybrid_lab")
+
+    assert normalized["steps"][0]["execution_mode"] == "vm"
+    assert normalized["steps"][1]["execution_mode"] == "vm"

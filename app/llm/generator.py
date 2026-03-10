@@ -110,6 +110,7 @@ TACTIC_KEYWORDS: dict[str, list[str]] = {
 }
 BASE_TACTICS = ["Initial Access", "Persistence", "Defense Evasion"]
 LAB_SAFE_BASE_TACTICS = ["Initial Access", "Discovery", "Execution", "Collection"]
+VM_SAFE_BASE_TACTICS = ["Discovery", "Persistence", "Defense Evasion"]
 LAB_SAFE_TECHNIQUES: dict[str, dict[str, str]] = {
     "T1190": {
         "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=id'",
@@ -185,11 +186,46 @@ LAB_SAFE_TECHNIQUES: dict[str, dict[str, str]] = {
     },
 }
 
+VM_SAFE_TECHNIQUES: dict[str, dict[str, str]] = {
+    "T1082": {
+        "command": "uname -r",
+        "target": "victim",
+        "expected_output": "\\d+\\.\\d+\\.\\d+",
+        "execution_mode": "vm",
+    },
+    "T1014": {
+        "command": "sudo insmod /opt/modules/hello.ko && lsmod | grep '^hello\\b'",
+        "target": "victim",
+        "expected_output": "^hello\\s+\\d+\\s+\\d+",
+        "execution_mode": "vm",
+    },
+    "T1070.004": {
+        "command": "sudo rmmod hello && ! lsmod | grep -q '^hello\\b' && echo 'MODULE_REMOVED'",
+        "target": "victim",
+        "expected_output": "MODULE_REMOVED",
+        "execution_mode": "vm",
+    },
+}
+
+
+def _profile_templates(profile: str) -> dict[str, dict[str, str]]:
+    if profile == "lab_safe":
+        return LAB_SAFE_TECHNIQUES
+    if profile == "vm_safe":
+        return VM_SAFE_TECHNIQUES
+    if profile == "hybrid_lab":
+        return {**LAB_SAFE_TECHNIQUES, **VM_SAFE_TECHNIQUES}
+    return {}
+
 
 def _normalize_profile(profile: str | None) -> str:
     normalized = str(profile or DEFAULT_GENERATION_PROFILE).strip().lower()
     if normalized in {"lab", "lab-safe", "lab_safe", "demo", "demo_safe"}:
         return "lab_safe"
+    if normalized in {"vm", "vm-safe", "vm_safe", "rootkit", "vm_lab"}:
+        return "vm_safe"
+    if normalized in {"hybrid", "hybrid_lab", "hybrid-safe", "mixed", "mixed_lab"}:
+        return "hybrid_lab"
     return "default"
 
 
@@ -215,7 +251,8 @@ def _select_ttps(
         data = json.load(f)
 
     profile = _normalize_profile(generation_profile)
-    allowed_ids = set(LAB_SAFE_TECHNIQUES) if profile == "lab_safe" else None
+    templates = _profile_templates(profile)
+    allowed_ids = set(templates) if templates else None
     by_tactic: dict[str, list[dict]] = {}
     for tid, info in data["by_id"].items():
         if allowed_ids is not None and tid not in allowed_ids:
@@ -236,7 +273,14 @@ def _select_ttps(
     scores = {tac: sum(1 for kw in kws if kw in s) for tac, kws in TACTIC_KEYWORDS.items()}
     ranked = sorted(scores, key=lambda t: scores[t], reverse=True)
 
-    base_tactics = LAB_SAFE_BASE_TACTICS if profile == "lab_safe" else BASE_TACTICS
+    if profile == "lab_safe":
+        base_tactics = LAB_SAFE_BASE_TACTICS
+    elif profile == "vm_safe":
+        base_tactics = VM_SAFE_BASE_TACTICS
+    elif profile == "hybrid_lab":
+        base_tactics = list(dict.fromkeys(LAB_SAFE_BASE_TACTICS + VM_SAFE_BASE_TACTICS))
+    else:
+        base_tactics = BASE_TACTICS
     target: list[str] = list(base_tactics)
     for t in ranked:
         if t not in target:
@@ -265,10 +309,16 @@ def _select_ttps(
     return result
 
 
-def _apply_lab_safe_templates(scenario_dict: dict[str, Any]) -> dict[str, Any]:
-    """Normalize generated steps into runnable docker-lab commands."""
+def _apply_profile_templates(
+    scenario_dict: dict[str, Any],
+    generation_profile: str = DEFAULT_GENERATION_PROFILE,
+) -> dict[str, Any]:
+    """Normalize generated steps into runnable profile-specific commands."""
     steps = scenario_dict.get("steps", [])
     if not isinstance(steps, list):
+        return scenario_dict
+    templates = _profile_templates(_normalize_profile(generation_profile))
+    if not templates:
         return scenario_dict
 
     normalized_steps: list[dict[str, Any]] = []
@@ -278,7 +328,7 @@ def _apply_lab_safe_templates(scenario_dict: dict[str, Any]) -> dict[str, Any]:
         updated = dict(step)
         parameters = dict(updated.get("parameters") or {})
         technique_id = _base_technique_id(updated.get("technique") or parameters.get("technique"))
-        template = LAB_SAFE_TECHNIQUES.get(technique_id)
+        template = templates.get(technique_id)
 
         if template is not None:
             # In lab_safe mode, prefer deterministic template commands over free-form LLM output.
@@ -299,6 +349,11 @@ def _apply_lab_safe_templates(scenario_dict: dict[str, Any]) -> dict[str, Any]:
 
     scenario_dict["steps"] = normalized_steps
     return scenario_dict
+
+
+def _apply_lab_safe_templates(scenario_dict: dict[str, Any]) -> dict[str, Any]:
+    """Backward-compatible wrapper for docker lab profile."""
+    return _apply_profile_templates(scenario_dict, generation_profile="lab_safe")
 
 
 # ── ScenarioGenerator 클래스 ──────────────────────────────────────────────────
@@ -609,8 +664,11 @@ def generate_scenario(
                 platform="linux",
             )
             scenario_dict = _scenario_to_dict(scenario, target_env)
-            if _normalize_profile(generation_profile) == "lab_safe":
-                scenario_dict = _apply_lab_safe_templates(scenario_dict)
+            if _normalize_profile(generation_profile) in {"lab_safe", "vm_safe", "hybrid_lab"}:
+                scenario_dict = _apply_profile_templates(
+                    scenario_dict,
+                    generation_profile=generation_profile,
+                )
             return scenario_dict
         except Exception as e:
             err = str(e)
