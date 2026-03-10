@@ -60,6 +60,7 @@ echo
 echo "[3/3] 요약 생성"
 python3 - "$RUN_ID" "$STAMP" "$PLAYBOOK_PATH" "$RESULT_JSON" "$READINESS_LOG" "$SUMMARY_JSON" <<'PY'
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -73,7 +74,13 @@ summary_path = Path(sys.argv[6])
 result = json.loads(result_path.read_text(encoding="utf-8"))
 steps = result.get("steps", [])
 all_success = all(step.get("status") == "success" for step in steps)
-t1014_only = all(step.get("technique") == "T1014" for step in steps)
+all_vm = all(step.get("execution_mode") == "vm" for step in steps)
+step_count_is_4 = len(steps) == 4
+
+kernel_step_ok = step_count_is_4 and bool(re.search(r"\d+\.\d+\.\d+", steps[0].get("output", "")))
+insmod_step_ok = step_count_is_4 and "hello" in steps[1].get("output", "")
+dmesg_step_ok = step_count_is_4 and "simulated rootkit install" in steps[2].get("output", "")
+cleanup_step_ok = step_count_is_4 and "MODULE_REMOVED" in steps[3].get("output", "")
 
 summary = {
     "run_id": run_id,
@@ -82,8 +89,12 @@ summary = {
     "checks": {
         "execution_status_success": result.get("status") == "success",
         "all_steps_success": all_success,
-        "all_steps_t1014": t1014_only,
-        "step_count": len(steps),
+        "all_steps_vm": all_vm,
+        "step_count_is_4": step_count_is_4,
+        "kernel_version_checked": kernel_step_ok,
+        "insmod_lsmod_checked": insmod_step_ok,
+        "dmesg_signature_checked": dmesg_step_ok,
+        "cleanup_checked": cleanup_step_ok,
     },
     "artifacts": {
         "result_json": str(result_path),

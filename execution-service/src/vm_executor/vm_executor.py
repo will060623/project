@@ -497,7 +497,7 @@ class VMExecutor:
                     stderr_data = stderr_ch.read(_MAX_OUTPUT_BYTES).decode(
                         "utf-8", errors="replace"
                     )
-                    exit_code = stdout_ch.recv_exit_status()
+                    exit_code = stdout_ch.channel.recv_exit_status()
 
                     result_holder[0] = (exit_code, stdout_data, stderr_data)
                 finally:
