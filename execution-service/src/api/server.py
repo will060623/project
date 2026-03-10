@@ -78,6 +78,28 @@ def _resolve_playbook_path(filename: str) -> Path:
     return playbook_path
 
 
+async def _build_file_execute_request(
+    filename: str,
+    file_request: FileExecuteRequest | None,
+) -> ExecuteRequest:
+    """파일 기반 Playbook을 ExecuteRequest로 변환한다."""
+    playbook_path = _resolve_playbook_path(filename)
+    options = file_request.options if file_request is not None else ExecutionOptions()
+    variables = file_request.variables if file_request is not None else {}
+
+    loop = asyncio.get_running_loop()
+    playbook = await loop.run_in_executor(
+        None,
+        orchestrator.load_playbook_from_yaml,
+        str(playbook_path),
+    )
+    return ExecuteRequest(
+        playbook=playbook,
+        options=options,
+        variables=variables,
+    )
+
+
 class FileExecuteRequest(BaseModel):
     """파일 기반 Playbook 실행 옵션."""
 
@@ -403,26 +425,13 @@ async def execute_playbook_file(
     file_request: FileExecuteRequest | None = None,
 ) -> ExecutionResult | JSONResponse:
     """파일 기반 Playbook을 로드하여 실행한다."""
-    playbook_path = _resolve_playbook_path(filename)
-    options = file_request.options if file_request is not None else ExecutionOptions()
-    variables = file_request.variables if file_request is not None else {}
-
-    loop = asyncio.get_running_loop()
     try:
-        playbook = await loop.run_in_executor(
-            None,
-            orchestrator.load_playbook_from_yaml,
-            str(playbook_path),
-        )
-        execute_request = ExecuteRequest(
-            playbook=playbook,
-            options=options,
-            variables=variables,
-        )
+        execute_request = await _build_file_execute_request(filename, file_request)
         preflight_error = await _preflight_error_response(execute_request)
         if preflight_error is not None:
             return preflight_error
 
+        loop = asyncio.get_running_loop()
         result = await loop.run_in_executor(None, orchestrator.execute, execute_request)
         return result
     except ValueError as e:
@@ -438,6 +447,52 @@ async def execute_playbook_file(
         raise
     except Exception as e:
         logger.error("unexpected_file_execute_error", filename=filename, error=str(e))
+        raise HTTPException(
+            status_code=500,
+            detail="예상치 못한 내부 오류가 발생했습니다.",
+        ) from e
+
+
+@app.post(
+    "/api/playbooks/{filename}/execute/async",
+    response_model=AsyncExecuteAccepted,
+    status_code=202,
+)
+async def execute_playbook_file_async(
+    filename: str,
+    file_request: FileExecuteRequest | None = None,
+) -> AsyncExecuteAccepted | JSONResponse:
+    """파일 기반 Playbook을 백그라운드에서 시작하고 exec_id를 즉시 반환한다."""
+    try:
+        execute_request = await _build_file_execute_request(filename, file_request)
+        preflight_error = await _preflight_error_response(execute_request)
+        if preflight_error is not None:
+            return preflight_error
+
+        loop = asyncio.get_running_loop()
+        running_result = await loop.run_in_executor(
+            None,
+            orchestrator.start_execution,
+            execute_request,
+        )
+        return AsyncExecuteAccepted(
+            exec_id=running_result.exec_id,
+            scenario=running_result.scenario,
+            status=running_result.status,
+        )
+    except ValueError as e:
+        logger.error("playbook_parse_async_error", filename=filename, error=str(e))
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except DockerError as e:
+        logger.error("docker_error_file_execute_async", filename=filename, error=str(e))
+        raise HTTPException(status_code=503, detail="Docker 환경 오류가 발생했습니다.") from e
+    except SimulatorException as e:
+        logger.error("simulator_error_file_execute_async", filename=filename, error=str(e))
+        raise HTTPException(status_code=500, detail="실행 중 내부 오류가 발생했습니다.") from e
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("unexpected_file_execute_async_error", filename=filename, error=str(e))
         raise HTTPException(
             status_code=500,
             detail="예상치 못한 내부 오류가 발생했습니다.",

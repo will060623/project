@@ -131,6 +131,23 @@ class ExecutionApiClient:
             ),
         )
 
+    def execute_playbook_async(
+        self,
+        filename: str,
+        *,
+        timeout: int = 300,
+        cleanup: bool = True,
+    ) -> dict[str, Any]:
+        payload = {"options": {"timeout": timeout, "cleanup": cleanup}}
+        return cast(
+            dict[str, Any],
+            self._request(
+                "POST",
+                f"/api/playbooks/{filename}/execute/async",
+                json=payload,
+            ),
+        )
+
     def stream_logs(self, exec_id: str) -> requests.Response:
         try:
             response = self.session.get(

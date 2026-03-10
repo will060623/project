@@ -528,6 +528,83 @@ class TestPlaybookFileEndpoints:
         assert response.json()["detail"] == "실행 환경 사전 점검 실패"
         mock_execute.assert_not_called()
 
+    def test_execute_playbook_file_async_returns_exec_id_immediately(
+        self, client, tmp_path: Path
+    ) -> None:
+        """파일 기반 비동기 실행 API가 RUNNING 상태와 exec_id를 즉시 반환해야 한다."""
+        from datetime import datetime, timezone
+
+        from api import server as api_server
+        from api.server import orchestrator
+
+        (tmp_path / "recon.yaml").write_text(
+            "scenario: Recon\n"
+            "tests:\n"
+            "  - technique: T1059\n"
+            "    command: whoami\n"
+            "    target: victim\n",
+            encoding="utf-8",
+        )
+
+        running_result = ExecutionResult(
+            exec_id="play-async-1",
+            scenario="Recon",
+            status=ExecutionStatus.RUNNING,
+            started_at=datetime.now(timezone.utc),
+        )
+
+        with (
+            patch.object(api_server, "_playbook_dir", return_value=tmp_path),
+            patch.object(orchestrator, "preflight_check", return_value=[]),
+            patch.object(orchestrator, "start_execution", return_value=running_result),
+        ):
+            response = client.post(
+                "/api/playbooks/recon.yaml/execute/async",
+                json={
+                    "options": {"timeout": 120, "cleanup": False},
+                    "variables": {"VICTIM_IP": "10.10.0.3"},
+                },
+            )
+
+        assert response.status_code == 202
+        assert response.json() == {
+            "exec_id": "play-async-1",
+            "scenario": "Recon",
+            "status": "running",
+        }
+
+    def test_execute_playbook_file_async_preflight_failure(self, client, tmp_path: Path) -> None:
+        """파일 기반 비동기 실행도 사전 점검 실패 시 503을 반환해야 한다."""
+        from api import server as api_server
+        from api.server import orchestrator
+
+        (tmp_path / "recon.yaml").write_text(
+            "scenario: Recon\n"
+            "tests:\n"
+            "  - technique: T1059\n"
+            "    command: whoami\n"
+            "    target: victim\n",
+            encoding="utf-8",
+        )
+
+        issues = [
+            {
+                "code": "DOCKER_NOT_READY",
+                "mode": "docker",
+                "message": "Docker 데몬에 연결할 수 없음",
+            }
+        ]
+        with (
+            patch.object(api_server, "_playbook_dir", return_value=tmp_path),
+            patch.object(orchestrator, "preflight_check", return_value=issues),
+            patch.object(orchestrator, "start_execution") as mock_start,
+        ):
+            response = client.post("/api/playbooks/recon.yaml/execute/async")
+
+        assert response.status_code == 503
+        assert response.json()["detail"] == "실행 환경 사전 점검 실패"
+        mock_start.assert_not_called()
+
     def test_execute_playbook_file_not_found(self, client, tmp_path: Path) -> None:
         """없는 파일 실행 요청은 404를 반환해야 한다."""
         from api import server as api_server
