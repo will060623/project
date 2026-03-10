@@ -6,10 +6,11 @@ Integration 테스트는 tests/integration/에서 별도로 수행한다.
 
 from __future__ import annotations
 
+# ruff: noqa: N803
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, Mock, call, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -18,9 +19,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 
-from shared.exceptions import VMBootTimeout, VMError, VMSnapshotError
-from shared.models import ExecutionMode, ExecutionStatus, StepResult, TestStep
-
+from shared.exceptions import VMBootTimeout, VMError, VMSnapshotError  # noqa: E402
+from shared.models import ExecutionMode, ExecutionStatus, StepResult, TestStep  # noqa: E402
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # VMPool 테스트
@@ -308,8 +308,7 @@ class TestVMExecutor:
 
         mock_start_qemu.side_effect = [
             VMError(
-                "Could not set up host forwarding rule 'tcp::22022-:22': "
-                "Address already in use"
+                "Could not set up host forwarding rule 'tcp::22022-:22': " "Address already in use"
             ),
             MagicMock(),
         ]
@@ -344,9 +343,7 @@ class TestVMExecutor:
         assert mock_start_qemu.call_count == 1
 
     @patch("vm_executor.vm_executor.VMExecutor._start_qemu")
-    def test_start_environment_qemu_fails(
-        self, mock_start_qemu: MagicMock, tmp_path: Path
-    ) -> None:
+    def test_start_environment_qemu_fails(self, mock_start_qemu: MagicMock, tmp_path: Path) -> None:
         """QEMU 시작 실패 시 overlay 정리 + VMError."""
         from vm_executor.vm_executor import VMExecutor
         from vm_executor.vm_pool import VMPool
@@ -401,9 +398,7 @@ class TestVMExecutor:
         assert VMExecutor._is_port_forward_conflict(
             "Could not set up host forwarding rule 'tcp::2222-:22': Address already in use"
         )
-        assert VMExecutor._is_port_forward_conflict(
-            "failed to find an available port"
-        )
+        assert VMExecutor._is_port_forward_conflict("failed to find an available port")
         assert not VMExecutor._is_port_forward_conflict(
             "Could not set up host forwarding rule 'tcp::2222-:22'"
         )
@@ -490,6 +485,7 @@ class TestVMExecutor:
         executor.stop_environment()
 
         import signal
+
         mock_killpg.assert_called_with(12345, signal.SIGTERM)
         mock_process.wait.assert_called_once()
         mock_pool.remove_overlay.assert_called_once()
@@ -703,6 +699,31 @@ class TestVMExecutor:
             # 반환 결과가 정상인지만 확인
             mock_exec.assert_called_once()
 
+    @patch("vm_executor.vm_executor.VMExecutor._create_ssh_client")
+    def test_exec_with_timeout_reads_exit_status_from_channel(
+        self, mock_create_ssh_client: MagicMock
+    ) -> None:
+        """paramiko ChannelFile에서는 .channel.recv_exit_status()를 사용해야 한다."""
+        from vm_executor.vm_executor import VMExecutor
+        from vm_executor.vm_pool import VMPool
+
+        mock_pool = MagicMock(spec=VMPool)
+        executor = VMExecutor(vm_pool=mock_pool)
+
+        mock_client = MagicMock()
+        mock_stdout = MagicMock()
+        mock_stderr = MagicMock()
+        mock_stdout.read.return_value = b"module loaded\n"
+        mock_stderr.read.return_value = b""
+        mock_stdout.channel.recv_exit_status.return_value = 0
+        mock_client.exec_command.return_value = (MagicMock(), mock_stdout, mock_stderr)
+        mock_create_ssh_client.return_value = mock_client
+
+        result = executor._exec_with_timeout("sudo insmod /opt/modules/hello.ko", timeout=5)
+
+        assert result == (0, "module loaded\n", "")
+        mock_stdout.channel.recv_exit_status.assert_called_once_with()
+
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # Orchestrator VM 라우팅 테스트
@@ -821,9 +842,7 @@ class TestOrchestratorVMRouting:
         assert result.steps[1].execution_mode == ExecutionMode.VM
 
     @patch("orchestrator.execution_orchestrator.DockerExecutor")
-    def test_vm_unavailable_fails_gracefully(
-        self, MockDockerExecutor: MagicMock
-    ) -> None:
+    def test_vm_unavailable_fails_gracefully(self, MockDockerExecutor: MagicMock) -> None:
         """VM 환경 시작 실패 시 FAILED step 추가, Docker step은 계속 실행."""
         from orchestrator.execution_orchestrator import ExecutionOrchestrator
         from shared.models import ExecuteRequest, Playbook
