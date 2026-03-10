@@ -168,7 +168,7 @@ def test_cancel_execution_redirect(client, mock_api: MagicMock) -> None:
 
 def test_playbooks_execute_redirect(client, mock_api: MagicMock) -> None:
     _seed_default_api(mock_api)
-    mock_api.execute_playbook.return_value = {"exec_id": "new-1234"}
+    mock_api.execute_playbook_async.return_value = {"exec_id": "new-1234"}
 
     response = client.post(
         "/playbooks/execute",
@@ -178,6 +178,11 @@ def test_playbooks_execute_redirect(client, mock_api: MagicMock) -> None:
 
     assert response.status_code == 302
     assert response.headers["Location"].endswith("/executions/new-1234")
+    mock_api.execute_playbook_async.assert_called_once_with(
+        "recon.yaml",
+        timeout=300,
+        cleanup=True,
+    )
 
 
 def test_events_proxy_stream(client, mock_api: MagicMock) -> None:

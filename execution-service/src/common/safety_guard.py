@@ -873,7 +873,7 @@ def _check_redirect_danger(segment: str) -> str | None:
         return "리다이렉션으로 블록 디바이스 덮어쓰기"
 
     # 시스템 파일 대상 리다이렉션 (>, >>, >|)
-    for m in re.finditer(r">{1,2}\|?\s*(\S+)", stripped):
+    for m in re.finditer(r">{1,2}\|?\s*([^\s;&|)]+)", stripped):
         target = m.group(1)
         if target in _DD_SAFE_TARGETS or target.startswith("/dev/fd/"):
             continue

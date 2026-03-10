@@ -1,6 +1,9 @@
 """Safety Guard 우회 방지 테스트 — 3차 비판적 검증에서 발견된 모든 bypass 케이스."""
 
+# ruff: noqa: N802
+
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -9,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 
-from common.safety_guard import CommandVerdict, SafetyGuard
+from common.safety_guard import CommandVerdict, SafetyGuard  # noqa: E402
 
 
 @pytest.fixture
@@ -250,7 +253,10 @@ class TestStillAllowed:
         assert guard.check("nmap -sT -p 22,80 10.10.0.3").verdict == CommandVerdict.ALLOW
 
     def test_ssh_brute(self, guard: SafetyGuard) -> None:
-        assert guard.check("sshpass -p 'password123' ssh victim@10.10.0.3 'id'").verdict == CommandVerdict.ALLOW
+        assert (
+            guard.check("sshpass -p 'password123' ssh victim@10.10.0.3 'id'").verdict
+            == CommandVerdict.ALLOW
+        )
 
     def test_curl(self, guard: SafetyGuard) -> None:
         assert guard.check("curl -s http://10.10.0.3").verdict == CommandVerdict.ALLOW
@@ -273,7 +279,10 @@ class TestStillAllowed:
         assert guard.check("find / -name '*.conf'").verdict == CommandVerdict.ALLOW
 
     def test_hydra(self, guard: SafetyGuard) -> None:
-        assert guard.check("hydra -l root -P wordlist.txt ssh://10.10.0.3").verdict == CommandVerdict.ALLOW
+        assert (
+            guard.check("hydra -l root -P wordlist.txt ssh://10.10.0.3").verdict
+            == CommandVerdict.ALLOW
+        )
 
     def test_dd_backup(self, guard: SafetyGuard) -> None:
         assert guard.check("dd if=/dev/sda of=backup.img bs=4k").verdict == CommandVerdict.ALLOW
@@ -1543,6 +1552,19 @@ class TestRedirectBypass:
         result = guard.check("echo test > output.txt")
         assert result.verdict == CommandVerdict.ALLOW
 
+    def test_stderr_redirect_to_dev_null_in_chained_cleanup_allowed(
+        self, guard: SafetyGuard
+    ) -> None:
+        """2>/dev/null이 체이닝된 cleanup 명령 안에 있어도 오탐하지 않아야 한다."""
+        result = guard.check(
+            "userdel evil_user 2>/dev/null; "
+            "rm -f /tmp/transferred_file /tmp/loot/loot.zip && "
+            "test ! -f /tmp/transferred_file && "
+            "test ! -f /tmp/loot/loot.zip && "
+            "echo 'TRACES_REMOVED'"
+        )
+        assert result.verdict == CommandVerdict.ALLOW
+
 
 # ── 15차 검증: BUG#1 — 디스크 파괴 도구 차단 ──
 
@@ -1900,7 +1922,7 @@ class TestOrphanQuotePathBypass:
         assert result.verdict == CommandVerdict.BLOCK
 
     def test_bash_c_or_rm(self, guard: SafetyGuard) -> None:
-        result = guard.check("bash -c \"echo safe || rm -rf /usr\"")
+        result = guard.check('bash -c "echo safe || rm -rf /usr"')
         assert result.verdict == CommandVerdict.BLOCK
 
 
@@ -2354,15 +2376,16 @@ class TestTeardownPhantomReference:
         mock_executor = MagicMock()
         mock_executor.stop_environment.side_effect = Exception("stop failed")
 
-        with patch("orchestrator.execution_orchestrator.DockerExecutor", return_value=mock_executor):
+        with patch(
+            "orchestrator.execution_orchestrator.DockerExecutor", return_value=mock_executor
+        ):
             from orchestrator.execution_orchestrator import ExecutionOrchestrator
+
             orch = ExecutionOrchestrator()
             orch._docker_executor = mock_executor
             # _active_executions is 0
-            try:
+            with suppress(Exception):
                 orch.teardown_environment()
-            except Exception:
-                pass
             # phantom reference가 생기지 않아야 한다
             assert orch._active_executions == 0
 

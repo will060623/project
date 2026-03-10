@@ -208,7 +208,7 @@ def playbooks_execute() -> Response:
 
     api = _api_client()
     try:
-        result = api.execute_playbook(filename, timeout=timeout, cleanup=cleanup)
+        result = api.execute_playbook_async(filename, timeout=timeout, cleanup=cleanup)
         flash(f"실행 시작: {result.get('exec_id')}", "success")
         return redirect(url_for("execution_detail", exec_id=result["exec_id"]))
     except ApiClientError as exc:
