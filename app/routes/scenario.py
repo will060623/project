@@ -8,18 +8,46 @@ from fastapi import APIRouter, HTTPException
 from llm.generator import DEFAULT_MODELS, DEFAULT_OLLAMA_HOST, generate_scenario
 from pydantic import BaseModel, Field
 
+from shared.generation_contract import (
+    AttackGoal,
+    EnvironmentFact,
+    EnvironmentProfile,
+    GenerationContext,
+    OptimizationTarget,
+    coerce_campaign_theme,
+)
+
 router = APIRouter(prefix="/api", tags=["scenario"])
 
 
 class GenerateRequest(BaseModel):
     attack_type: str = Field(..., description="공격 유형 (예: Ransomware, APT, ...)")
+    campaign_theme: str | None = Field(
+        default=None,
+        description="상위 공격 테마. 미지정 시 attack_type을 그대로 사용한다.",
+    )
     target_os: str = Field(default="Linux server (Ubuntu 22.04)")
     num_steps: int = Field(default=7, ge=3, le=15)
     generation_profile: str = Field(default="lab_safe")
+    attack_goal: AttackGoal = Field(default_factory=AttackGoal)
+    environment_profile: EnvironmentProfile | None = Field(default=None)
+    environment_facts: list[EnvironmentFact] = Field(default_factory=list)
+    must_validate: list[str] = Field(default_factory=list)
+    optimization_target: OptimizationTarget = Field(default=OptimizationTarget.BALANCED)
     backend: str = Field(default="ollama")
     ollama_host: str = Field(default=DEFAULT_OLLAMA_HOST)
     ollama_model: str = Field(default=DEFAULT_MODELS["ollama"])
     groq_api_key: str | None = None
+
+    def to_generation_context(self) -> GenerationContext:
+        return GenerationContext(
+            campaign_theme=coerce_campaign_theme(self.attack_type, self.campaign_theme),
+            attack_goal=self.attack_goal,
+            environment_profile=self.environment_profile,
+            environment_facts=self.environment_facts,
+            must_validate=self.must_validate,
+            optimization_target=self.optimization_target,
+        )
 
 
 @router.post("/generate")
@@ -30,8 +58,9 @@ async def generate(req: GenerateRequest):
     """
     # STEP 2: LLM 시나리오 생성
     try:
+        generation_context = req.to_generation_context()
         scenario_json = generate_scenario(
-            scenario_type=req.attack_type,
+            scenario_type=generation_context.campaign_theme,
             num_steps=req.num_steps,
             target_env=req.target_os,
             backend=req.backend,
@@ -39,6 +68,7 @@ async def generate(req: GenerateRequest):
             ollama_model=req.ollama_model,
             groq_api_key=req.groq_api_key,
             generation_profile=req.generation_profile,
+            generation_context=generation_context,
         )
     except Exception as err:
         raise HTTPException(status_code=502, detail=f"LLM 호출 실패: {err}") from err
@@ -60,6 +90,14 @@ async def generate(req: GenerateRequest):
         "scenario_id": scenario_id,
         "scenario_name": scenario_json.get("scenario_name"),
         "description": scenario_json.get("description"),
+        "campaign_theme": generation_context.campaign_theme,
+        "attack_goal": generation_context.attack_goal.model_dump(mode="json"),
+        "environment_profile": (
+            generation_context.environment_profile.value
+            if generation_context.environment_profile is not None
+            else None
+        ),
+        "must_validate": generation_context.must_validate,
         "steps": [
             {
                 "step": s.get("step"),
