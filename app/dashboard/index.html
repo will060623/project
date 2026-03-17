@@ -587,6 +587,10 @@ function renderEnvironmentCard(data = {}) {
   const webSurface = data.web_surface || {};
   const protections = data.binary_protections || {};
   const facts = data.environment_facts || [];
+  const isDockerProfile = String(profile || '').startsWith('docker');
+  const aslrLabel = isDockerProfile
+    ? 'Docker fixed ON'
+    : protectionLabel('aslr', protections.aslr);
 
   document.getElementById('preview-env-badge').textContent = profile || '환경 미지정';
   const pills = [
@@ -594,7 +598,7 @@ function renderEnvironmentCard(data = {}) {
     `<span class="pill"><strong>CGI</strong> ${boolLabel(webSurface.cgi_enabled)}</span>`,
     `<span class="pill"><strong>SSH Root</strong> ${boolLabel(webSurface.ssh_root_login)}</span>`,
     `<span class="pill"><strong>Password Auth</strong> ${boolLabel(webSurface.ssh_password_auth)}</span>`,
-    `<span class="pill"><strong>ASLR</strong> Docker fixed ON</span>`,
+    `<span class="pill"><strong>ASLR</strong> ${aslrLabel}</span>`,
     `<span class="pill"><strong>NX</strong> ${protectionLabel('nx', protections.nx)}</span>`,
     `<span class="pill"><strong>Canary</strong> ${protectionLabel('stack_canary', protections.stack_canary)}</span>`,
     `<span class="pill"><strong>PIE</strong> ${protectionLabel('pie', protections.pie)}</span>`,
@@ -611,6 +615,35 @@ function renderEnvironmentCard(data = {}) {
     </div>
   `);
   document.getElementById('preview-env-facts').innerHTML = factCards.join('');
+}
+
+function applyScenarioEnvironmentToControls(data = {}) {
+  if (data.generation_profile) {
+    setSelectValue('generation-profile', data.generation_profile);
+  }
+
+  if (data.environment_profile) {
+    setSelectValue('environment-profile', data.environment_profile);
+  }
+
+  const webSurface = data.web_surface || {};
+  if (typeof webSurface.cgi_enabled === 'boolean') {
+    setSelectValue('web-cgi', webSurface.cgi_enabled);
+  }
+  if (typeof webSurface.ssh_root_login === 'boolean') {
+    setSelectValue('web-ssh-root-login', webSurface.ssh_root_login);
+  }
+  if (typeof webSurface.ssh_password_auth === 'boolean') { // pragma: allowlist secret
+    setSelectValue('web-ssh-password-auth', webSurface.ssh_password_auth);
+  }
+
+  const protections = data.binary_protections || {};
+  if (protections.nx) setSelectValue('prot-nx', protections.nx);
+  if (protections.stack_canary) setSelectValue('prot-stack-canary', protections.stack_canary);
+  if (protections.pie) setSelectValue('prot-pie', protections.pie);
+  if (protections.relro) setSelectValue('prot-relro', protections.relro);
+
+  updateEnvironmentSupportState();
 }
 
 // Groq key 행 토글
@@ -662,22 +695,26 @@ async function loadScenario(id) {
 
   try {
     const s = await fetchJson(`${API}/api/scenarios/${id}`);
+    applyScenarioEnvironmentToControls(s);
     renderPreview({
       scenario_id:   s.id,
       scenario_name: s.name,
       description:   s.description,
-      environment_profile: null,
-      web_surface: {},
-      binary_protections: {},
-      environment_facts: [],
+      campaign_theme: s.campaign_theme || null,
+      attack_goal: s.attack_goal || {},
+      environment_profile: s.environment_profile || null,
+      web_surface: s.web_surface || {},
+      binary_protections: s.binary_protections || {},
+      environment_facts: s.environment_facts || [],
+      generation_profile: s.generation_profile || null,
       steps: (s.steps || []).map(st => ({
         step: st.step_number,
         tactic: st.tactic_id || '',
         technique: st.technique_id || '',
         description: st.description,
       })),
-      playbook_steps: s.steps?.length || 0,
-      mapped_steps: 0,
+      playbook_steps: s.playbook_steps ?? s.steps?.length ?? 0,
+      mapped_steps: s.mapped_steps ?? 0,
     });
     loadScenarioList();
   } catch(e) { toast('시나리오 불러오기 실패'); }

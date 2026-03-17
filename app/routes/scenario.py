@@ -1,5 +1,6 @@
 """STEP 1-3: 시나리오 생성 및 저장 API."""
 
+from enum import Enum
 from typing import Any
 
 import db
@@ -221,6 +222,82 @@ def _attach_generation_metadata(
         playbook_ir["environment_profile"] = metadata["environment_profile"]
 
 
+def _coerce_enum_value(enum_cls: type[Enum], raw_value: Any) -> str | None:
+    if raw_value in (None, ""):
+        return None
+    try:
+        return enum_cls(raw_value).value
+    except ValueError:
+        return None
+
+
+def _extract_generation_metadata(result: dict[str, Any]) -> dict[str, Any]:
+    metadata: dict[str, Any] = {}
+
+    raw_json = result.get("raw_json")
+    if isinstance(raw_json, dict):
+        raw_metadata = raw_json.get("generation_context")
+        if isinstance(raw_metadata, dict):
+            metadata.update(raw_metadata)
+
+    playbook_id = result.get("playbook_id")
+    if playbook_id:
+        playbook_ir = db.get_playbook_ir(int(playbook_id))
+        if isinstance(playbook_ir, dict):
+            playbook_metadata = playbook_ir.get("metadata")
+            if isinstance(playbook_metadata, dict):
+                for key, value in playbook_metadata.items():
+                    metadata.setdefault(key, value)
+            metadata.setdefault("mapped_steps", playbook_ir.get("mapped_steps", 0))
+            metadata.setdefault("playbook_steps", len(playbook_ir.get("steps", [])))
+
+    environment_facts = [
+        fact.model_dump(mode="json")
+        for item in metadata.get("environment_facts") or []
+        if isinstance(item, dict)
+        for fact in [EnvironmentFact.model_validate(item)]
+    ]
+    web_surface = WebSurfaceConfig.model_validate(metadata.get("web_surface") or {}).model_dump(
+        mode="json",
+        exclude_none=True,
+    )
+    binary_protections = BinaryProtectionConfig.model_validate(
+        metadata.get("binary_protections") or {}
+    ).model_dump(
+        mode="json",
+        exclude_none=True,
+    )
+    attack_goal = AttackGoal.model_validate(metadata.get("attack_goal") or {}).model_dump(
+        mode="json"
+    )
+    environment_profile = _coerce_enum_value(
+        EnvironmentProfile,
+        metadata.get("environment_profile"),
+    )
+    optimization_target = _coerce_enum_value(
+        OptimizationTarget,
+        metadata.get("optimization_target"),
+    )
+
+    must_validate_raw = metadata.get("must_validate") or []
+    must_validate = [str(item) for item in must_validate_raw if str(item).strip()]
+
+    return {
+        "campaign_theme": metadata.get("campaign_theme"),
+        "generation_profile": metadata.get("generation_profile"),
+        "target_os": metadata.get("target_os"),
+        "attack_goal": attack_goal,
+        "environment_profile": environment_profile,
+        "environment_facts": environment_facts,
+        "web_surface": web_surface,
+        "binary_protections": binary_protections,
+        "must_validate": must_validate,
+        "optimization_target": optimization_target,
+        "mapped_steps": int(metadata.get("mapped_steps") or 0),
+        "playbook_steps": int(metadata.get("playbook_steps") or 0),
+    }
+
+
 @router.post("/generate")
 async def generate(req: GenerateRequest):
     """
@@ -313,4 +390,5 @@ async def get_scenario(scenario_id: str):
     result = db.get_scenario(scenario_id)
     if not result:
         raise HTTPException(status_code=404, detail="시나리오 없음")
+    result.update(_extract_generation_metadata(result))
     return result
