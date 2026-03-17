@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from shared.exceptions import GenerationError
+from shared.generation_contract import GenerationContext
 from shared.models import TTP, AttackStep, Scenario
 
 logger = logging.getLogger(__name__)
@@ -240,6 +241,70 @@ def _looks_lab_safe_command(command: str) -> bool:
     )
 
 
+def _stringify_fact_value(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _compose_selection_seed(
+    scenario_type: str, generation_context: GenerationContext | None = None
+) -> str:
+    if generation_context is None:
+        return scenario_type
+
+    seed_parts = [generation_context.campaign_theme]
+    seed_parts.append(generation_context.attack_goal.primary_goal.value.replace("_", " "))
+    seed_parts.extend(goal.replace("_", " ") for goal in generation_context.attack_goal.sub_goals)
+    return " ".join(part for part in seed_parts if part).strip()
+
+
+def _format_generation_context(
+    target_env: str,
+    generation_context: GenerationContext | None = None,
+) -> str:
+    if generation_context is None:
+        generation_context = GenerationContext(campaign_theme=target_env)
+
+    profile = (
+        generation_context.environment_profile.value
+        if generation_context.environment_profile is not None
+        else "unspecified"
+    )
+    facts = generation_context.environment_facts
+    must_validate = generation_context.must_validate
+    sub_goals = (
+        ", ".join(goal.replace("_", " ") for goal in generation_context.attack_goal.sub_goals)
+        if generation_context.attack_goal.sub_goals
+        else "none"
+    )
+    fact_lines = ["- none supplied"]
+    if facts:
+        fact_lines = [
+            f"- {fact.key} = {_stringify_fact_value(fact.value)} (source={fact.source.value}, confidence={fact.confidence.value})"
+            for fact in facts
+        ]
+    validate_lines = ["- none"]
+    if must_validate:
+        validate_lines = [f"- {item}" for item in must_validate]
+
+    return "\n".join(
+        [
+            f"Campaign Theme: {generation_context.campaign_theme}",
+            f"Target Environment: {target_env}",
+            f"Primary Goal: {generation_context.attack_goal.primary_goal.value}",
+            f"Sub Goals: {sub_goals}",
+            f"Success Condition: {generation_context.attack_goal.success_condition}",
+            f"Environment Profile: {profile}",
+            f"Optimization Target: {generation_context.optimization_target.value}",
+            "Known Facts:",
+            *fact_lines,
+            "Must Validate During Reconnaissance:",
+            *validate_lines,
+        ]
+    )
+
+
 def _select_ttps(
     scenario_type: str,
     num_steps: int,
@@ -439,7 +504,12 @@ class ScenarioGenerator:
     # ── 프롬프트 빌드 ─────────────────────────────────────────────────────────
 
     def _build_prompt(
-        self, objective: str, ttps: list[TTP], num_steps: int, platform: str | None = None
+        self,
+        objective: str,
+        ttps: list[TTP],
+        num_steps: int,
+        platform: str | None = None,
+        generation_context: GenerationContext | None = None,
     ) -> tuple[str, str]:
         system_prompt = self.templates["system_prompt"]
         few_shot_examples = self.templates["few_shot_examples"]
@@ -456,12 +526,16 @@ class ScenarioGenerator:
         )
 
         platform_line = f"Target Platform: {platform}\n" if platform else ""
+        context_block = _format_generation_context(platform or "linux", generation_context)
         user_prompt = f"""{few_shot_examples}
 
 ## New Task
 
 Objective: {objective}
 {platform_line}Number of steps: {num_steps}
+
+Generation Context:
+{context_block}
 
 Available TTPs:
 {ttp_list}
@@ -470,6 +544,15 @@ Generate a scenario following the ATT&CK kill chain. Each step should include:
 - description: Detailed explanation in English (2-3 sentences)
 - technique: Technique ID and name (format: "T1059.001 - PowerShell")
 - parameters: Relevant parameters as key-value pairs
+- objective: Why this step exists in the path to privilege escalation
+- expected_signal: What confirms the step worked
+- fallback: Alternate path if the step fails
+
+Additional requirements:
+- Treat known facts as starting hints, not ground truth.
+- Explicitly validate attack surface before exploitation or privilege escalation.
+- Keep the final step focused on verifying whether privilege escalation succeeded.
+- Avoid commands that assume closed paths are open.
 
 Output only valid YAML or JSON, no additional text.
 If using YAML, quote strings containing colons."""
@@ -595,6 +678,16 @@ If using YAML, quote strings containing colons."""
                     for i, item in enumerate(params)
                     if isinstance(item, dict)
                 }
+            for field in (
+                "objective",
+                "expected_signal",
+                "fallback",
+                "preconditions",
+                "impact_scope",
+            ):
+                value = s.get(field)
+                if value not in (None, "") and field not in params:
+                    params[field] = value
             steps.append(
                 AttackStep(
                     description=s.get("description", ""),
@@ -620,10 +713,11 @@ If using YAML, quote strings containing colons."""
         ttps: list[TTP],
         num_steps: int = 7,
         platform: str | None = None,
+        generation_context: GenerationContext | None = None,
     ) -> Scenario:
         if not ttps:
             raise GenerationError("TTP 목록이 비어 있습니다.")
-        prompt = self._build_prompt(objective, ttps, num_steps, platform)
+        prompt = self._build_prompt(objective, ttps, num_steps, platform, generation_context)
         response = self._generate_with_llm(prompt)
         return self._parse_llm_response(response)
 
@@ -641,10 +735,12 @@ def generate_scenario(
     groq_api_key: str | None = None,
     max_retries: int = 3,
     generation_profile: str = DEFAULT_GENERATION_PROFILE,
+    generation_context: GenerationContext | None = None,
 ) -> dict:
     """시나리오 생성 진입점. routes/scenario.py 시그니처와 동일."""
+    selection_seed = _compose_selection_seed(scenario_type, generation_context)
     ttps = _select_ttps(
-        scenario_type,
+        selection_seed,
         num_steps,
         generation_profile=generation_profile,
     )
@@ -658,10 +754,11 @@ def generate_scenario(
     for attempt in range(1, max_retries + 1):
         try:
             scenario = gen.generate_scenario(
-                objective=scenario_type,
+                objective=selection_seed,
                 ttps=ttps,
                 num_steps=num_steps,
                 platform="linux",
+                generation_context=generation_context,
             )
             scenario_dict = _scenario_to_dict(scenario, target_env)
             if _normalize_profile(generation_profile) in {"lab_safe", "vm_safe", "hybrid_lab"}:
@@ -700,6 +797,10 @@ def _scenario_to_dict(scenario: Scenario, target_env: str) -> dict:
             "executor",
             "expected_output",
             "execution_mode",
+            "objective",
+            "expected_signal",
+            "fallback",
+            "impact_scope",
         ):
             value = parameters.get(field)
             if value not in (None, ""):
