@@ -1,0 +1,17 @@
+id: docker_defended
+runtime: docker
+posture: defended
+description: |
+  Hardened Docker lab that removes public CGI execution and easy sudo-based privilege escalation.
+toggles:
+  cgi_enabled: false
+  ssh_password_auth: true
+  ssh_root_login: false
+  sudo_nopasswd_commands: []
+known_secret_paths:
+  - /home/victim/confidential/secrets.txt
+  - /home/victim/confidential/internal_doc.txt
+restricted_paths:
+  - /home/victim/confidential/**
+allowed_impact_scope:
+  - /tmp/**

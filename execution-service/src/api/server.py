@@ -115,6 +115,15 @@ class AsyncExecuteAccepted(BaseModel):
     status: ExecutionStatus
 
 
+class EnvironmentSetupRequest(BaseModel):
+    """환경 setup 시 profile 선택 옵션."""
+
+    profile: str | None = Field(
+        default=None,
+        description="환경 프로파일 이름 (예: docker_vulnerable, docker_defended)",
+    )
+
+
 async def _preflight_error_response(request: ExecuteRequest) -> JSONResponse | None:
     """실행 사전 점검 실패 시 표준화된 JSONResponse를 생성한다."""
     loop = asyncio.get_running_loop()
@@ -324,33 +333,26 @@ async def list_environments() -> dict:
     """사용 가능한 환경 목록을 조회한다."""
     try:
         loop = asyncio.get_running_loop()
-        docker_running = await loop.run_in_executor(
-            None, lambda: orchestrator.docker_executor.is_environment_running()
-        )
+        return await loop.run_in_executor(None, orchestrator.get_environment_summary)
     except Exception as e:
         logger.warning("environment_status_check_failed", error=str(e))
-        docker_running = False
-
-    return {
-        "environments": [
-            {
-                "id": "docker-default",
-                "type": "docker",
-                "status": "running" if docker_running else "stopped",
-                "containers": ["sim-attacker", "sim-victim"],
-                "network": "attack-net",
-            },
-        ],
-    }
+        return {"environments": []}
 
 
 @app.post("/api/environments/setup")
-async def setup_environment() -> dict:
+async def setup_environment(request: EnvironmentSetupRequest | None = None) -> dict:
     """Docker 실행 환경을 생성/시작한다 (오케스트레이터 경유)."""
     try:
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, orchestrator.setup_environment)
-        return {"status": "started", "message": "Docker 환경이 시작되었습니다."}
+        profile = request.profile if request is not None else None
+        await loop.run_in_executor(None, orchestrator.setup_environment, profile)
+        summary = await loop.run_in_executor(None, orchestrator.get_environment_summary)
+        current = summary.get("environments", [{}])[0]
+        return {
+            "status": "started",
+            "message": "Docker 환경이 시작되었습니다.",
+            "profile": current.get("profile"),
+        }
     except DockerError as e:
         logger.error("docker_setup_error", error=str(e))
         raise HTTPException(

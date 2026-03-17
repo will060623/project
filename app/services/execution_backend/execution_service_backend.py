@@ -97,12 +97,14 @@ class ExecutionServiceBackend(ExecutionBackend):
         scenario_name = payload["playbook"]["scenario"]
         total_steps = len(step_meta)
         submit_timeout = float(max(int(payload["options"].get("timeout", 300) or 300), 30) + 30)
+        environment_profile = self._extract_environment_profile(playbook_ir)
 
         yield {
             "type": "start",
             "message": f"실행 서비스 전달 시작: {scenario_name} ({total_steps}스텝)",
             "total_steps": total_steps,
         }
+        self._prepare_environment(environment_profile)
 
         start_state = self._start_remote_execution(
             payload=payload,
@@ -509,6 +511,28 @@ class ExecutionServiceBackend(ExecutionBackend):
             "dry_run": 0,
         }
         return {"events": events, "summary": summary}
+
+    def _extract_environment_profile(self, playbook_ir: dict[str, Any]) -> str | None:
+        profile = playbook_ir.get("environment_profile")
+        if isinstance(profile, str) and profile.strip():
+            return profile.strip()
+
+        metadata = playbook_ir.get("metadata")
+        if isinstance(metadata, dict):
+            candidate = metadata.get("environment_profile")
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return None
+
+    def _prepare_environment(self, environment_profile: str | None) -> None:
+        if not environment_profile:
+            return
+        self._request_json(
+            "POST",
+            "/api/environments/setup",
+            json_body={"profile": environment_profile},
+            timeout=(_CONNECT_TIMEOUT_SEC, 30.0),
+        )
 
     def _request_json(
         self,

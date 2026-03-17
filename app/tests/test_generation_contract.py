@@ -8,7 +8,7 @@ if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
 from llm.generator import _compose_selection_seed, _format_generation_context  # noqa: E402
-from routes.scenario import GenerateRequest  # noqa: E402
+from routes.scenario import GenerateRequest, _build_generation_metadata  # noqa: E402
 
 from shared.generation_contract import (  # noqa: E402
     AttackGoal,
@@ -107,3 +107,37 @@ def test_selection_seed_includes_primary_and_sub_goals() -> None:
     assert "privilege escalation" in seed
     assert "credential access" in seed
     assert "lateral movement" in seed
+
+
+def test_build_generation_metadata_embeds_profile_and_facts() -> None:
+    req = GenerateRequest(
+        attack_type="web foothold",
+        campaign_theme="privilege escalation from foothold",
+        attack_goal=AttackGoal(
+            primary_goal=AttackGoalType.PRIVILEGE_ESCALATION,
+            sub_goals=["reconnaissance"],
+            success_condition="uid=0",
+        ),
+        environment_profile=EnvironmentProfile.DOCKER_DEFENDED,
+        environment_facts=[
+            EnvironmentFact(
+                key="cgi_enabled",
+                value=False,
+                source=FactSource.SETUP,
+                confidence=FactConfidence.OBSERVED,
+            )
+        ],
+        must_validate=["sudo -l output"],
+        optimization_target=OptimizationTarget.SUCCESS_RATE,
+    )
+
+    metadata = _build_generation_metadata(
+        generation_context=req.to_generation_context(),
+        generation_profile="lab_safe",
+        target_os="Ubuntu 22.04",
+    )
+
+    assert metadata["environment_profile"] == "docker_defended"
+    assert metadata["attack_goal"]["primary_goal"] == "privilege_escalation"
+    assert metadata["environment_facts"][0]["key"] == "cgi_enabled"
+    assert metadata["must_validate"] == ["sudo -l output"]

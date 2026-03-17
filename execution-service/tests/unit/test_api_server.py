@@ -397,16 +397,55 @@ class TestCancelEndpoint:
 
 class TestEnvironmentEndpoints:
     def test_list_environments(self, client) -> None:
-        response = client.get("/api/environments")
+        from api.server import orchestrator
+
+        summary = {
+            "environments": [
+                {
+                    "id": "docker-default",
+                    "type": "docker",
+                    "status": "running",
+                    "profile": "docker_defended",
+                    "facts": [{"key": "cgi_enabled", "value": False}],
+                }
+            ]
+        }
+
+        with patch.object(orchestrator, "get_environment_summary", return_value=summary):
+            response = client.get("/api/environments")
+
         assert response.status_code == 200
         data = response.json()
         assert "environments" in data
-        assert len(data["environments"]) >= 1
         assert data["environments"][0]["id"] == "docker-default"
+        assert data["environments"][0]["profile"] == "docker_defended"
+        assert data["environments"][0]["facts"][0]["key"] == "cgi_enabled"
 
     def test_teardown_unknown_env(self, client) -> None:
         response = client.delete("/api/environments/unknown-env")
         assert response.status_code == 404
+
+    def test_setup_environment_accepts_profile(self, client) -> None:
+        from api.server import orchestrator
+
+        summary = {
+            "environments": [
+                {
+                    "id": "docker-default",
+                    "profile": "docker_defended",
+                }
+            ]
+        }
+
+        with (
+            patch.object(orchestrator, "setup_environment") as mock_setup,
+            patch.object(orchestrator, "get_environment_summary", return_value=summary),
+        ):
+            response = client.post("/api/environments/setup", json={"profile": "docker_defended"})
+
+        assert response.status_code == 200
+        assert response.json()["profile"] == "docker_defended"
+        mock_setup.assert_called_once_with("docker_defended")
 
 
 class TestPlaybookFileEndpoints:

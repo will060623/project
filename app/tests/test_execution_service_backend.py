@@ -171,3 +171,42 @@ def test_async_endpoint_missing_falls_back_to_legacy_submit(monkeypatch) -> None
 
     assert start_state["mode"] == "legacy"
     assert start_state["exec_id"] == "legacy-1"
+
+
+def test_run_streaming_prepares_requested_environment_profile(monkeypatch) -> None:
+    backend = ExecutionServiceBackend("http://execution-service.local")
+    calls: list[tuple[str, str, object | None]] = []
+
+    def fake_request_json(method, path, **kwargs):
+        calls.append((method, path, kwargs.get("json_body")))
+        if path == "/api/environments/setup":
+            return {"status": "ok"}
+        if path == "/api/execute/async":
+            return {"exec_id": "ext-1"}
+        if path == "/api/status/ext-1":
+            return {"exec_id": "ext-1", "status": "success", "steps": []}
+        raise AssertionError(f"unexpected request path: {path}")
+
+    monkeypatch.setattr(backend, "_request_json", fake_request_json)
+    monkeypatch.setattr(backend, "_stream_remote_steps", lambda **_kwargs: iter(()))
+
+    list(
+        backend._run_streaming(
+            run_id="run-12345678",
+            playbook_ir={
+                "playbook_name": "Profiled Demo",
+                "environment_profile": "docker_defended",
+                "steps": [
+                    {
+                        "step_id": "step-01",
+                        "technique_id": "T1082",
+                        "command": "whoami",
+                        "executor": "bash",
+                    }
+                ],
+            },
+        )
+    )
+
+    assert calls[0] == ("POST", "/api/environments/setup", {"profile": "docker_defended"})
+    assert calls[1][1] == "/api/execute/async"

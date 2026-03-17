@@ -1,0 +1,17 @@
+id: docker_vulnerable
+runtime: docker
+posture: vulnerable
+description: |
+  Intentionally vulnerable Docker lab for reproducible privilege-escalation simulations.
+toggles:
+  cgi_enabled: true
+  ssh_password_auth: true
+  ssh_root_login: true
+  sudo_nopasswd_commands: []
+known_secret_paths:
+  - /home/victim/confidential/secrets.txt
+  - /home/victim/confidential/internal_doc.txt
+restricted_paths: []
+allowed_impact_scope:
+  - /tmp/**
+  - /home/victim/confidential/**

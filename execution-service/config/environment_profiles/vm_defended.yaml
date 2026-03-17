@@ -1,0 +1,16 @@
+id: vm_defended
+runtime: vm
+posture: defended
+description: |
+  VM lab with tighter module-loading and path restrictions for privilege-escalation evaluation.
+toggles:
+  kernel_module_loading: false
+  ssh_password_auth: true
+  ssh_root_login: false
+  sudo_nopasswd_commands: []
+known_secret_paths:
+  - /opt/modules/hello.ko
+restricted_paths:
+  - /opt/modules/**
+allowed_impact_scope:
+  - /tmp/**

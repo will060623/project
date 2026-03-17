@@ -1,6 +1,6 @@
-"""
-STEP 1-3: 시나리오 생성 및 저장 API
-"""
+"""STEP 1-3: 시나리오 생성 및 저장 API."""
+
+from typing import Any
 
 import db
 from converter.pipeline import run_pipeline
@@ -50,6 +50,49 @@ class GenerateRequest(BaseModel):
         )
 
 
+def _build_generation_metadata(
+    *,
+    generation_context: GenerationContext,
+    generation_profile: str,
+    target_os: str,
+) -> dict[str, Any]:
+    metadata: dict[str, Any] = {
+        "campaign_theme": generation_context.campaign_theme,
+        "generation_profile": generation_profile,
+        "target_os": target_os,
+        "attack_goal": generation_context.attack_goal.model_dump(mode="json"),
+        "environment_facts": [
+            fact.model_dump(mode="json") for fact in generation_context.environment_facts
+        ],
+        "must_validate": list(generation_context.must_validate),
+        "optimization_target": generation_context.optimization_target.value,
+    }
+    if generation_context.environment_profile is not None:
+        metadata["environment_profile"] = generation_context.environment_profile.value
+    return metadata
+
+
+def _attach_generation_metadata(
+    *,
+    scenario_json: dict[str, Any],
+    playbook_ir: dict[str, Any],
+    generation_context: GenerationContext,
+    generation_profile: str,
+    target_os: str,
+) -> None:
+    metadata = _build_generation_metadata(
+        generation_context=generation_context,
+        generation_profile=generation_profile,
+        target_os=target_os,
+    )
+    scenario_json["generation_context"] = metadata
+    playbook_metadata = dict(playbook_ir.get("metadata") or {})
+    playbook_metadata.update(metadata)
+    playbook_ir["metadata"] = playbook_metadata
+    if "environment_profile" in metadata:
+        playbook_ir["environment_profile"] = metadata["environment_profile"]
+
+
 @router.post("/generate")
 async def generate(req: GenerateRequest):
     """
@@ -78,6 +121,13 @@ async def generate(req: GenerateRequest):
         dsl_dict, dsl_yaml, playbook_ir = run_pipeline(scenario_json, platform="linux")
     except Exception as err:
         raise HTTPException(status_code=500, detail=f"변환 실패: {err}") from err
+    _attach_generation_metadata(
+        scenario_json=scenario_json,
+        playbook_ir=playbook_ir,
+        generation_context=generation_context,
+        generation_profile=req.generation_profile,
+        target_os=req.target_os,
+    )
 
     # STEP 3: DB 저장
     try:

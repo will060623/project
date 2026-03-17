@@ -77,6 +77,9 @@ RUN echo '<html><body><h1>Internal Server</h1><p>Version: Apache/2.4.41</p></bod
 COPY cgi-bin/cmd.sh cgi-bin/upload.sh /usr/lib/cgi-bin/
 RUN chmod +x /usr/lib/cgi-bin/cmd.sh /usr/lib/cgi-bin/upload.sh
 
+COPY profiles/ /opt/attack-sim/profiles/
+RUN chmod +x /opt/attack-sim/profiles/*.sh
+
 # 로그 디렉토리
 RUN mkdir -p /var/log/attack-sim
 

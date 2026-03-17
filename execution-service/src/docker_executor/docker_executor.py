@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import threading
@@ -14,6 +15,7 @@ import structlog
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from shared.exceptions import DockerError
+from shared.generation_contract import EnvironmentProfile
 from shared.models import ExecutionMode, ExecutionStatus, StepResult, TestStep
 
 logger = structlog.get_logger(__name__)
@@ -64,10 +66,21 @@ class DockerExecutor:
         except docker.errors.DockerException as e:
             raise DockerError(f"Docker 데몬에 연결할 수 없음: {e}") from e
 
-    def start_environment(self) -> None:
+    def start_environment(
+        self,
+        profile: str = EnvironmentProfile.DOCKER_VULNERABLE.value,
+    ) -> None:
         """docker-compose up -d로 환경을 시작."""
-        logger.info("docker_environment_starting", compose_dir=COMPOSE_DIR)
-        result = self._run_compose(["up", "-d"], timeout=120)
+        logger.info(
+            "docker_environment_starting",
+            compose_dir=COMPOSE_DIR,
+            profile=profile,
+        )
+        result = self._run_compose(
+            ["up", "-d"],
+            timeout=120,
+            extra_env={"ATTACK_SIM_ENV_PROFILE": profile},
+        )
         if result.returncode != 0:
             raise DockerError(f"docker compose up 실패: {result.stderr}")
 
@@ -100,16 +113,26 @@ class DockerExecutor:
             return ["docker", "compose"]
         raise DockerError("docker compose 바이너리를 찾을 수 없음")
 
-    def _run_compose(self, args: list[str], *, timeout: int) -> Any:
+    def _run_compose(
+        self,
+        args: list[str],
+        *,
+        timeout: int,
+        extra_env: dict[str, str] | None = None,
+    ) -> Any:
         """Run docker compose command with shared cwd/settings."""
         import subprocess
 
+        env = dict(os.environ)
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(
             [*self._compose_base_cmd(), *args],
             cwd=COMPOSE_DIR,
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=env,
         )
 
     def execute_step(self, step: TestStep, timeout: int = 60) -> StepResult:

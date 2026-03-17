@@ -12,13 +12,27 @@ echo "[*] Hostname: $(hostname)"
 echo "[*] IP: $(hostname -I 2>/dev/null || echo 'unknown')"
 echo "---"
 
+PROFILE="${ATTACK_SIM_ENV_PROFILE:-docker_vulnerable}"
+echo "[+] Applying victim profile: ${PROFILE}"
+case "$PROFILE" in
+  docker_vulnerable)
+    /opt/attack-sim/profiles/vulnerable.sh
+    ;;
+  docker_defended)
+    /opt/attack-sim/profiles/defended.sh
+    ;;
+  *)
+    echo "[-] Unknown victim profile: ${PROFILE}" >&2
+    exit 1
+    ;;
+esac
+
 # SSH 서버 시작
 echo "[+] Starting SSH server..."
 /usr/sbin/sshd
 
-# Apache 웹 서버 시작 (CGI 활성화)
+# Apache 웹 서버 시작 (profile script가 CGI on/off를 결정)
 echo "[+] Starting Apache HTTP server..."
-a2enmod cgi >/dev/null 2>&1 || true
 apachectl start
 
 # FTP 서버 시작 (간단 모드)

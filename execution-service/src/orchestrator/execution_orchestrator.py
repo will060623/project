@@ -20,6 +20,12 @@ import yaml  # type: ignore[import-untyped]
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from common.config import DEFAULT_VARIABLES
+from common.environment_profiles import (
+    DEFAULT_DOCKER_PROFILE,
+    environment_facts_from_profile,
+    load_environment_profile,
+    normalize_environment_profile,
+)
 from common.safety_guard import CommandVerdict, SafetyGuard
 from common.template_resolver import build_variable_context, resolve_command
 from docker_executor.docker_executor import DockerExecutor
@@ -62,6 +68,7 @@ class ExecutionOrchestrator:
         self._vm_step_lock = threading.RLock()
         self._active_executions = 0
         self._active_vm_executions = 0
+        self._docker_environment_profile = DEFAULT_DOCKER_PROFILE.value
         self._cancelled: set[str] = set()
 
     @property
@@ -154,13 +161,18 @@ class ExecutionOrchestrator:
                 del self._executions[eid]
                 self._cancelled.discard(eid)
 
-    def _acquire_docker_env(self) -> None:
+    def _acquire_docker_env(self, profile: str | None = None) -> None:
         """Docker 환경을 사용하기 전에 호출. 필요 시 시작하고 레퍼런스를 증가시킨다."""
         with self._env_lock:
+            requested_profile = normalize_environment_profile(
+                profile or self._docker_environment_profile,
+                runtime="docker",
+            )
             self._active_executions += 1
             try:
                 if not self.docker_executor.is_environment_running():
-                    self.docker_executor.start_environment()
+                    self.docker_executor.start_environment(requested_profile)
+                self._docker_environment_profile = requested_profile
             except Exception:
                 self._active_executions -= 1
                 raise
@@ -198,13 +210,55 @@ class ExecutionOrchestrator:
                 except Exception as e:
                     logger.warning("vm_cleanup_failed", error=str(e))
 
-    def setup_environment(self) -> None:
+    def get_environment_summary(self) -> dict:
+        """현재 Docker 환경 profile과 fact snapshot을 반환한다."""
+        try:
+            running = self.docker_executor.is_environment_running()
+        except Exception as exc:
+            logger.warning("environment_status_check_failed", error=str(exc))
+            running = False
+
+        profile_name = normalize_environment_profile(
+            self._docker_environment_profile, runtime="docker"
+        )
+        profile = load_environment_profile(profile_name)
+        facts = environment_facts_from_profile(profile_name)
+
+        return {
+            "environments": [
+                {
+                    "id": "docker-default",
+                    "type": "docker",
+                    "status": "running" if running else "stopped",
+                    "profile": profile_name,
+                    "posture": profile.get("posture"),
+                    "description": profile.get("description"),
+                    "containers": ["sim-attacker", "sim-victim"],
+                    "network": "attack-net",
+                    "facts": facts,
+                    "allowed_impact_scope": profile.get("allowed_impact_scope", []),
+                    "restricted_paths": profile.get("restricted_paths", []),
+                },
+            ],
+        }
+
+    def setup_environment(self, profile: str | None = None) -> None:
         """외부 요청으로 Docker 환경을 시작한다.
 
         레퍼런스 카운팅에 참여하여 cleanup=True 실행이 환경을 파괴하지 않도록 한다.
         teardown_environment()로 명시적으로 해제해야 한다.
         """
-        self._acquire_docker_env()
+        requested_profile = normalize_environment_profile(profile, runtime="docker")
+        with self._env_lock:
+            running = self.docker_executor.is_environment_running()
+            if running and self._docker_environment_profile != requested_profile:
+                if self._active_executions > 0:
+                    raise DockerError(
+                        "활성 실행 또는 setup 참조가 있어 profile을 변경할 수 없습니다."
+                    )
+                self.docker_executor.stop_environment()
+            self._docker_environment_profile = requested_profile
+        self._acquire_docker_env(requested_profile)
 
     def teardown_environment(self) -> None:
         """외부 요청으로 Docker 환경을 정리한다.

@@ -263,6 +263,31 @@ class TestDockerExecutor:
             mock_wait.assert_called_once()
 
     @patch("docker.from_env")
+    def test_start_environment_passes_profile_to_compose(self, mock_from_env: MagicMock) -> None:
+        """start_environment는 victim profile 환경변수를 compose에 전달해야 한다."""
+        from unittest.mock import patch as patch2
+
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        mock_result = MagicMock(returncode=0, stderr="")
+
+        with (
+            patch2.object(executor, "_run_compose", return_value=mock_result) as mock_run_compose,
+            patch2.object(executor, "is_environment_running", return_value=True),
+            patch2.object(executor, "_wait_for_service_readiness"),
+        ):
+            executor.start_environment("docker_defended")
+
+        assert mock_run_compose.call_args.kwargs["extra_env"] == {
+            "ATTACK_SIM_ENV_PROFILE": "docker_defended"
+        }
+
+    @patch("docker.from_env")
     def test_start_environment_timeout_includes_container_statuses(
         self,
         mock_from_env: MagicMock,
