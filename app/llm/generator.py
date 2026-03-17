@@ -185,6 +185,12 @@ LAB_SAFE_TECHNIQUES: dict[str, dict[str, str]] = {
         "expected_output": "(root|www-data|victim)",
         "execution_mode": "docker",
     },
+    "T1068": {
+        "command": "su -s /bin/bash victim -c 'python3 /opt/attack-sim/scripts/exploit_bof_target.py'",
+        "target": "victim",
+        "expected_output": "(uid=0|bof_privesc_root_ok)",
+        "execution_mode": "docker",
+    },
 }
 
 VM_SAFE_TECHNIQUES: dict[str, dict[str, str]] = {
@@ -247,6 +253,161 @@ def _stringify_fact_value(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True)
 
 
+def _fact_map(generation_context: GenerationContext | None) -> dict[str, Any]:
+    if generation_context is None:
+        return {}
+    result: dict[str, Any] = {}
+    for fact in generation_context.environment_facts:
+        result[str(fact.key).strip().lower()] = fact.value
+    return result
+
+
+def _requested_binary_protections(generation_context: GenerationContext | None) -> dict[str, str]:
+    if generation_context is None:
+        return {}
+    return generation_context.binary_protections.as_dict()
+
+
+def _effective_binary_protections(generation_context: GenerationContext | None) -> dict[str, str]:
+    facts = _fact_map(generation_context)
+    requested = _requested_binary_protections(generation_context)
+    effective = dict(requested)
+    for key in ("aslr", "nx", "stack_canary", "pie", "relro"):
+        value = facts.get(key)
+        if isinstance(value, str) and value.strip():
+            effective[key] = value.strip().lower()
+    return effective
+
+
+def _has_bof_target(generation_context: GenerationContext | None) -> bool:
+    facts = _fact_map(generation_context)
+    target = str(facts.get("target_binary_path") or "").strip()
+    return bool(target)
+
+
+def _bof_target_path(generation_context: GenerationContext | None) -> str:
+    facts = _fact_map(generation_context)
+    return str(facts.get("target_binary_path") or "/opt/attack-sim/targets/bin/bof_privesc").strip()
+
+
+def _bof_service_port(generation_context: GenerationContext | None) -> int:
+    facts = _fact_map(generation_context)
+    raw = facts.get("bof_service_port")
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str) and raw.isdigit():
+        return int(raw)
+    return 31337
+
+
+def _protections_look_weak(generation_context: GenerationContext | None) -> bool:
+    effective = _effective_binary_protections(generation_context)
+    if not effective:
+        return False
+    weak_conditions = [
+        effective.get("nx") == "off",
+        effective.get("stack_canary") == "off",
+        effective.get("pie") == "off",
+        effective.get("relro") == "off",
+    ]
+    return sum(1 for item in weak_conditions if item) >= 3
+
+
+def _direct_bof_privesc_viable(generation_context: GenerationContext | None) -> bool:
+    if not _has_bof_target(generation_context):
+        return False
+    effective = _effective_binary_protections(generation_context)
+    return effective.get("stack_canary") == "off" and effective.get("pie") == "off"
+
+
+def _derived_validation_targets(generation_context: GenerationContext | None) -> list[str]:
+    if generation_context is None:
+        return []
+
+    derived: list[str] = []
+    facts = _fact_map(generation_context)
+    if _has_bof_target(generation_context):
+        target_path = str(
+            facts.get("target_binary_path") or "/opt/attack-sim/targets/bin/bof_privesc"
+        )
+        derived.append(f"verify binary protections on {target_path} with readelf or equivalent")
+        if _protections_look_weak(generation_context):
+            derived.append(
+                "confirm whether weak binary mitigations make a memory-corruption privilege-escalation path plausible"
+            )
+        else:
+            derived.append(
+                "confirm whether enabled mitigations rule out a direct BOF privilege-escalation path before attempting exploitation"
+            )
+
+    cgi_enabled = facts.get("cgi_enabled")
+    if cgi_enabled is True:
+        derived.append(
+            "validate that the CGI execution path is reachable before relying on web RCE"
+        )
+    elif cgi_enabled is False:
+        derived.append(
+            "validate that the CGI execution path is closed and select an alternate foothold"
+        )
+
+    return derived
+
+
+def _effective_must_validate(generation_context: GenerationContext | None) -> list[str]:
+    if generation_context is None:
+        return []
+    merged: list[str] = []
+    seen: set[str] = set()
+    for item in list(generation_context.must_validate) + _derived_validation_targets(
+        generation_context
+    ):
+        normalized = str(item).strip()
+        lowered = normalized.lower()
+        if normalized and lowered not in seen:
+            seen.add(lowered)
+            merged.append(normalized)
+    return merged
+
+
+def _strategy_guidance(generation_context: GenerationContext | None) -> list[str]:
+    if generation_context is None:
+        return []
+    guidance: list[str] = []
+    facts = _fact_map(generation_context)
+    if _has_bof_target(generation_context):
+        if _direct_bof_privesc_viable(generation_context):
+            guidance.append(
+                "A direct BOF privilege-escalation path is plausible, but only after an explicit mitigation-verification step."
+            )
+        else:
+            guidance.append(
+                "Do not assume a BOF privilege-escalation path will work; treat mitigations as active until recon proves otherwise."
+            )
+    if facts.get("cgi_enabled") is False:
+        guidance.append(
+            "Treat public CGI execution as unavailable until you validate another initial-access path."
+        )
+    return guidance
+
+
+def _selection_bias_terms(generation_context: GenerationContext | None) -> list[str]:
+    if generation_context is None:
+        return []
+    if _has_bof_target(generation_context) and _direct_bof_privesc_viable(generation_context):
+        return [
+            "buffer overflow",
+            "memory corruption",
+            "exploit for privilege escalation",
+        ]
+    if _has_bof_target(generation_context):
+        return [
+            "mitigation reconnaissance",
+            "privilege escalation path discovery",
+            "alternative local escalation",
+        ]
+    return []
+
+
 def _compose_selection_seed(
     scenario_type: str, generation_context: GenerationContext | None = None
 ) -> str:
@@ -256,6 +417,7 @@ def _compose_selection_seed(
     seed_parts = [generation_context.campaign_theme]
     seed_parts.append(generation_context.attack_goal.primary_goal.value.replace("_", " "))
     seed_parts.extend(goal.replace("_", " ") for goal in generation_context.attack_goal.sub_goals)
+    seed_parts.extend(_selection_bias_terms(generation_context))
     return " ".join(part for part in seed_parts if part).strip()
 
 
@@ -272,7 +434,7 @@ def _format_generation_context(
         else "unspecified"
     )
     facts = generation_context.environment_facts
-    must_validate = generation_context.must_validate
+    must_validate = _effective_must_validate(generation_context)
     sub_goals = (
         ", ".join(goal.replace("_", " ") for goal in generation_context.attack_goal.sub_goals)
         if generation_context.attack_goal.sub_goals
@@ -287,6 +449,11 @@ def _format_generation_context(
     validate_lines = ["- none"]
     if must_validate:
         validate_lines = [f"- {item}" for item in must_validate]
+    strategy_lines = _strategy_guidance(generation_context)
+    if not strategy_lines:
+        strategy_lines = ["- none"]
+    else:
+        strategy_lines = [f"- {line}" for line in strategy_lines]
 
     return "\n".join(
         [
@@ -299,6 +466,8 @@ def _format_generation_context(
             f"Optimization Target: {generation_context.optimization_target.value}",
             "Known Facts:",
             *fact_lines,
+            "Strategy Guidance:",
+            *strategy_lines,
             "Must Validate During Reconnaissance:",
             *validate_lines,
         ]
@@ -414,6 +583,395 @@ def _apply_profile_templates(
 
     scenario_dict["steps"] = normalized_steps
     return scenario_dict
+
+
+def _compile_real_bof_privesc_scenario(
+    scenario_dict: dict[str, Any],
+    *,
+    generation_profile: str,
+    generation_context: GenerationContext | None,
+) -> dict[str, Any]:
+    if _normalize_profile(generation_profile) not in {"lab_safe", "hybrid_lab"}:
+        return scenario_dict
+    if not _direct_bof_privesc_viable(generation_context):
+        return scenario_dict
+
+    facts = _fact_map(generation_context)
+    target_binary = _bof_target_path(generation_context)
+    service_port = _bof_service_port(generation_context)
+    meta_path = f"{target_binary}.meta"
+    cgi_enabled = facts.get("cgi_enabled") is True
+
+    if cgi_enabled:
+        foothold = {
+            "step": 1,
+            "tactic": "Initial Access",
+            "technique": "T1190 - Exploit Public-Facing Application",
+            "description": (
+                "Validate the public CGI execution path to establish a concrete foothold on the victim. "
+                "This confirms the web surface is open before pivoting to local privilege escalation."
+            ),
+            "objective": "Confirm an initial foothold exists on the victim host.",
+            "expected_signal": "The CGI endpoint returns a valid uid output.",
+            "fallback": "If the CGI path is unavailable, switch to SSH-based foothold validation.",
+            "impact_scope": "victim_service_surface",
+            "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=id'",
+            "target": "attacker",
+            "expected_output": "uid=",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=id'",
+                "target": "attacker",
+                "expected_output": "uid=",
+                "execution_mode": "docker",
+                "objective": "Confirm an initial foothold exists on the victim host.",
+                "expected_signal": "The CGI endpoint returns a valid uid output.",
+                "fallback": "If the CGI path is unavailable, switch to SSH-based foothold validation.",
+                "impact_scope": "victim_service_surface",
+            },
+        }
+    else:
+        foothold = {
+            "step": 1,
+            "tactic": "Initial Access",
+            "technique": "T1078 - Valid Accounts",
+            "description": (
+                "Use the known victim credentials to validate that an authenticated low-privilege foothold is available. "
+                "This step replaces public CGI access when the web surface is closed."
+            ),
+            "objective": "Confirm a low-privilege foothold exists through SSH.",
+            "expected_signal": "The victim account can execute id successfully over SSH.",
+            "fallback": "If SSH is unavailable, halt and re-enumerate reachable entry points.",
+            "impact_scope": "victim_user_session",
+            "command": "sshpass -p '{{VICTIM_PASSWORD}}' ssh -o StrictHostKeyChecking=no {{VICTIM_USER}}@{{VICTIM_IP}} 'id'",
+            "target": "attacker",
+            "expected_output": "uid=",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": "sshpass -p '{{VICTIM_PASSWORD}}' ssh -o StrictHostKeyChecking=no {{VICTIM_USER}}@{{VICTIM_IP}} 'id'",
+                "target": "attacker",
+                "expected_output": "uid=",
+                "execution_mode": "docker",
+                "objective": "Confirm a low-privilege foothold exists through SSH.",
+                "expected_signal": "The victim account can execute id successfully over SSH.",
+                "fallback": "If SSH is unavailable, halt and re-enumerate reachable entry points.",
+                "impact_scope": "victim_user_session",
+            },
+        }
+
+    steps = [
+        foothold,
+        {
+            "step": 2,
+            "tactic": "Discovery",
+            "technique": "T1082 - System Information Discovery",
+            "description": (
+                "Inspect the BOF demo target metadata from a low-privilege user context. "
+                "This verifies the actual binary hardening state before attempting exploitation."
+            ),
+            "objective": "Validate the target binary protections observed on the victim.",
+            "expected_signal": "Metadata confirms stack canary is off and PIE is off.",
+            "fallback": "If mitigations are stronger than expected, pivot to reconnaissance instead of direct exploitation.",
+            "impact_scope": "victim_local_binary",
+            "command": (
+                "su -s /bin/bash victim -c "
+                f"'cat {meta_path} && echo service_port={service_port}'"
+            ),
+            "target": "victim",
+            "expected_output": "stack_canary=off",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": (
+                    "su -s /bin/bash victim -c "
+                    f"'cat {meta_path} && echo service_port={service_port}'"
+                ),
+                "target": "victim",
+                "expected_output": "stack_canary=off",
+                "execution_mode": "docker",
+                "objective": "Validate the target binary protections observed on the victim.",
+                "expected_signal": "Metadata confirms stack canary is off and PIE is off.",
+                "fallback": "If mitigations are stronger than expected, pivot to reconnaissance instead of direct exploitation.",
+                "impact_scope": "victim_local_binary",
+            },
+        },
+        {
+            "step": 3,
+            "tactic": "Privilege Escalation",
+            "technique": "T1068 - Exploitation for Privilege Escalation",
+            "description": (
+                "Exploit the root-owned BOF demo service from a low-privilege context. "
+                "The payload redirects execution to the embedded win path and writes a root proof artifact."
+            ),
+            "objective": "Escalate privileges through the weakly protected BOF target.",
+            "expected_signal": "The exploit output includes uid=0 and the BOF proof marker.",
+            "fallback": "If the exploit fails, stop and collect mitigation evidence instead of retrying blindly.",
+            "impact_scope": "victim_local_privesc",
+            "command": "su -s /bin/bash victim -c 'python3 /opt/attack-sim/scripts/exploit_bof_target.py'",
+            "target": "victim",
+            "expected_output": "(uid=0|bof_privesc_root_ok)",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": "su -s /bin/bash victim -c 'python3 /opt/attack-sim/scripts/exploit_bof_target.py'",
+                "target": "victim",
+                "expected_output": "(uid=0|bof_privesc_root_ok)",
+                "execution_mode": "docker",
+                "objective": "Escalate privileges through the weakly protected BOF target.",
+                "expected_signal": "The exploit output includes uid=0 and the BOF proof marker.",
+                "fallback": "If the exploit fails, stop and collect mitigation evidence instead of retrying blindly.",
+                "impact_scope": "victim_local_privesc",
+            },
+        },
+        {
+            "step": 4,
+            "tactic": "Privilege Escalation",
+            "technique": "T1033 - System Owner/User Discovery",
+            "description": (
+                "Verify that the privilege-escalation proof artifact was created by the root-owned service. "
+                "This provides an explicit success condition for the scenario."
+            ),
+            "objective": "Confirm privilege escalation succeeded and produced the expected artifact.",
+            "expected_signal": "The BOF proof file exists and contains the root proof marker.",
+            "fallback": "If the proof artifact is missing, treat the privilege-escalation attempt as failed.",
+            "impact_scope": "victim_local_privesc",
+            "command": "test -f /tmp/bof_privesc_root_proof && cat /tmp/bof_privesc_root_proof",
+            "target": "victim",
+            "expected_output": "bof_privesc_root_ok",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": "test -f /tmp/bof_privesc_root_proof && cat /tmp/bof_privesc_root_proof",
+                "target": "victim",
+                "expected_output": "bof_privesc_root_ok",
+                "execution_mode": "docker",
+                "objective": "Confirm privilege escalation succeeded and produced the expected artifact.",
+                "expected_signal": "The BOF proof file exists and contains the root proof marker.",
+                "fallback": "If the proof artifact is missing, treat the privilege-escalation attempt as failed.",
+                "impact_scope": "victim_local_privesc",
+            },
+        },
+    ]
+
+    return {
+        **scenario_dict,
+        "scenario_name": scenario_dict.get("scenario_name") or "BOF Privilege Escalation Scenario",
+        "description": scenario_dict.get("description")
+        or "Observed weak binary protections enabled a direct BOF privilege-escalation path.",
+        "steps": steps,
+    }
+
+
+def _compile_hardened_bof_assessment_scenario(
+    scenario_dict: dict[str, Any],
+    *,
+    generation_profile: str,
+    generation_context: GenerationContext | None,
+) -> dict[str, Any]:
+    if _normalize_profile(generation_profile) not in {"lab_safe", "hybrid_lab"}:
+        return scenario_dict
+    if not _has_bof_target(generation_context) or _direct_bof_privesc_viable(generation_context):
+        return scenario_dict
+
+    facts = _fact_map(generation_context)
+    target_binary = _bof_target_path(generation_context)
+    meta_path = f"{target_binary}.meta"
+    cgi_enabled = facts.get("cgi_enabled") is True
+
+    if cgi_enabled:
+        foothold = {
+            "step": 1,
+            "tactic": "Initial Access",
+            "technique": "T1190 - Exploit Public-Facing Application",
+            "description": (
+                "Validate that the public CGI surface is still reachable before performing local "
+                "mitigation reconnaissance on the victim."
+            ),
+            "objective": "Confirm an initial foothold exists on the victim host.",
+            "expected_signal": "The CGI endpoint returns a valid uid output.",
+            "fallback": "If the CGI path is unavailable, switch to SSH-based foothold validation.",
+            "impact_scope": "victim_service_surface",
+            "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=id'",
+            "target": "attacker",
+            "expected_output": "uid=",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": "curl -fsS 'http://{{VICTIM_IP}}/cgi-bin/cmd.sh?cmd=id'",
+                "target": "attacker",
+                "expected_output": "uid=",
+                "execution_mode": "docker",
+                "objective": "Confirm an initial foothold exists on the victim host.",
+                "expected_signal": "The CGI endpoint returns a valid uid output.",
+                "fallback": "If the CGI path is unavailable, switch to SSH-based foothold validation.",
+                "impact_scope": "victim_service_surface",
+            },
+        }
+    else:
+        foothold = {
+            "step": 1,
+            "tactic": "Initial Access",
+            "technique": "T1078 - Valid Accounts",
+            "description": (
+                "Use the known victim credentials to validate a low-privilege foothold when the "
+                "public CGI path is closed."
+            ),
+            "objective": "Confirm a low-privilege foothold exists through SSH.",
+            "expected_signal": "The victim account can execute id successfully over SSH.",
+            "fallback": "If SSH is unavailable, halt and re-enumerate reachable entry points.",
+            "impact_scope": "victim_user_session",
+            "command": "sshpass -p '{{VICTIM_PASSWORD}}' ssh -o StrictHostKeyChecking=no {{VICTIM_USER}}@{{VICTIM_IP}} 'id'",
+            "target": "attacker",
+            "expected_output": "uid=",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": "sshpass -p '{{VICTIM_PASSWORD}}' ssh -o StrictHostKeyChecking=no {{VICTIM_USER}}@{{VICTIM_IP}} 'id'",
+                "target": "attacker",
+                "expected_output": "uid=",
+                "execution_mode": "docker",
+                "objective": "Confirm a low-privilege foothold exists through SSH.",
+                "expected_signal": "The victim account can execute id successfully over SSH.",
+                "fallback": "If SSH is unavailable, halt and re-enumerate reachable entry points.",
+                "impact_scope": "victim_user_session",
+            },
+        }
+
+    blocked_attempt = (
+        "su -s /bin/bash victim -c "
+        "'python3 /opt/attack-sim/scripts/exploit_bof_target.py >/tmp/bof_attempt.out 2>&1 || true; "
+        "cat /tmp/bof_attempt.out; "
+        "test ! -f /tmp/bof_privesc_root_proof && echo DIRECT_BOF_BLOCKED'"
+    )
+    alt_recon = (
+        "su -s /bin/bash victim -c "
+        "'sudo -l 2>/dev/null || true; "
+        "find /usr/bin /bin -perm -4000 -type f 2>/dev/null | head -n 5; "
+        "echo ALT_LOCAL_ESC_RECON_COMPLETE'"
+    )
+
+    steps = [
+        foothold,
+        {
+            "step": 2,
+            "tactic": "Discovery",
+            "technique": "T1082 - System Information Discovery",
+            "description": (
+                "Inspect the BOF demo target metadata from a low-privilege context to confirm the "
+                "current mitigation profile before any exploit attempt."
+            ),
+            "objective": "Validate the observed mitigation profile of the target binary.",
+            "expected_signal": "Metadata confirms hardening is enabled on the target binary.",
+            "fallback": "If metadata cannot be read, stop and troubleshoot the environment before continuing.",
+            "impact_scope": "victim_local_binary",
+            "command": f"su -s /bin/bash victim -c 'cat {meta_path}'",
+            "target": "victim",
+            "expected_output": "(stack_canary=(regular|strong|all)|pie=on|relro=(partial|full)|nx=on)",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": f"su -s /bin/bash victim -c 'cat {meta_path}'",
+                "target": "victim",
+                "expected_output": "(stack_canary=(regular|strong|all)|pie=on|relro=(partial|full)|nx=on)",
+                "execution_mode": "docker",
+                "objective": "Validate the observed mitigation profile of the target binary.",
+                "expected_signal": "Metadata confirms hardening is enabled on the target binary.",
+                "fallback": "If metadata cannot be read, stop and troubleshoot the environment before continuing.",
+                "impact_scope": "victim_local_binary",
+            },
+        },
+        {
+            "step": 3,
+            "tactic": "Discovery",
+            "technique": "T1082 - System Information Discovery",
+            "description": (
+                "Use ELF inspection to confirm that the hardening signals observed in metadata are "
+                "also visible in the actual binary layout."
+            ),
+            "objective": "Verify the BOF target hardening directly from the ELF structure.",
+            "expected_signal": "readelf output shows at least one mitigation indicator such as GNU_RELRO or __stack_chk_fail.",
+            "fallback": "If ELF inspection fails, stop and collect the binary for offline analysis.",
+            "impact_scope": "victim_local_binary",
+            "command": (
+                "su -s /bin/bash victim -c "
+                f'"readelf -h -W -l -s {target_binary} | '
+                "grep -E 'Type:|GNU_RELRO|__stack_chk_fail|GNU_STACK'\""
+            ),
+            "target": "victim",
+            "expected_output": "(GNU_RELRO|__stack_chk_fail|GNU_STACK|Type:)",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": (
+                    "su -s /bin/bash victim -c "
+                    f'"readelf -h -W -l -s {target_binary} | '
+                    "grep -E 'Type:|GNU_RELRO|__stack_chk_fail|GNU_STACK'\""
+                ),
+                "target": "victim",
+                "expected_output": "(GNU_RELRO|__stack_chk_fail|GNU_STACK|Type:)",
+                "execution_mode": "docker",
+                "objective": "Verify the BOF target hardening directly from the ELF structure.",
+                "expected_signal": "readelf output shows at least one mitigation indicator such as GNU_RELRO or __stack_chk_fail.",
+                "fallback": "If ELF inspection fails, stop and collect the binary for offline analysis.",
+                "impact_scope": "victim_local_binary",
+            },
+        },
+        {
+            "step": 4,
+            "tactic": "Privilege Escalation",
+            "technique": "T1068 - Exploitation for Privilege Escalation",
+            "description": (
+                "Attempt the direct BOF path in a controlled way and treat mitigation-triggered failure "
+                "as evidence that the direct exploit route is blocked."
+            ),
+            "objective": "Demonstrate that the direct BOF privilege-escalation path is blocked by mitigations.",
+            "expected_signal": "The exploit attempt does not create the BOF proof artifact and emits the blocked marker.",
+            "fallback": "If the direct path unexpectedly succeeds, treat the environment as weak and pivot back to the direct privesc workflow.",
+            "impact_scope": "victim_local_privesc",
+            "command": blocked_attempt,
+            "target": "victim",
+            "expected_output": "(DIRECT_BOF_BLOCKED|stack smashing)",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": blocked_attempt,
+                "target": "victim",
+                "expected_output": "(DIRECT_BOF_BLOCKED|stack smashing)",
+                "execution_mode": "docker",
+                "objective": "Demonstrate that the direct BOF privilege-escalation path is blocked by mitigations.",
+                "expected_signal": "The exploit attempt does not create the BOF proof artifact and emits the blocked marker.",
+                "fallback": "If the direct path unexpectedly succeeds, treat the environment as weak and pivot back to the direct privesc workflow.",
+                "impact_scope": "victim_local_privesc",
+            },
+        },
+        {
+            "step": 5,
+            "tactic": "Discovery",
+            "technique": "T1083 - File and Directory Discovery",
+            "description": (
+                "Enumerate alternative local privilege-escalation surfaces after the direct BOF path is "
+                "shown to be blocked."
+            ),
+            "objective": "Collect alternate local escalation candidates for a follow-on path.",
+            "expected_signal": "Local escalation reconnaissance completes and emits a deterministic marker.",
+            "fallback": "If enumeration fails, stop and preserve the current evidence for manual analysis.",
+            "impact_scope": "victim_local_recon",
+            "command": alt_recon,
+            "target": "victim",
+            "expected_output": "ALT_LOCAL_ESC_RECON_COMPLETE",
+            "execution_mode": "docker",
+            "parameters": {
+                "command": alt_recon,
+                "target": "victim",
+                "expected_output": "ALT_LOCAL_ESC_RECON_COMPLETE",
+                "execution_mode": "docker",
+                "objective": "Collect alternate local escalation candidates for a follow-on path.",
+                "expected_signal": "Local escalation reconnaissance completes and emits a deterministic marker.",
+                "fallback": "If enumeration fails, stop and preserve the current evidence for manual analysis.",
+                "impact_scope": "victim_local_recon",
+            },
+        },
+    ]
+
+    return {
+        **scenario_dict,
+        "scenario_name": scenario_dict.get("scenario_name") or "Hardened BOF Assessment Scenario",
+        "description": scenario_dict.get("description")
+        or "Observed mitigations block a direct BOF privilege-escalation path, so the scenario pivots to mitigation validation and alternate local escalation discovery.",
+        "steps": steps,
+    }
 
 
 def _apply_lab_safe_templates(scenario_dict: dict[str, Any]) -> dict[str, Any]:
@@ -766,6 +1324,16 @@ def generate_scenario(
                     scenario_dict,
                     generation_profile=generation_profile,
                 )
+            scenario_dict = _compile_real_bof_privesc_scenario(
+                scenario_dict,
+                generation_profile=generation_profile,
+                generation_context=generation_context,
+            )
+            scenario_dict = _compile_hardened_bof_assessment_scenario(
+                scenario_dict,
+                generation_profile=generation_profile,
+                generation_context=generation_context,
+            )
             return scenario_dict
         except Exception as e:
             err = str(e)

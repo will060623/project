@@ -3,11 +3,15 @@ runtime: vm
 posture: defended
 description: |
   VM lab with tighter module-loading and path restrictions for privilege-escalation evaluation.
-toggles:
-  kernel_module_loading: false
+web_surface:
   ssh_password_auth: true
   ssh_root_login: false
-  sudo_nopasswd_commands: []
+binary_protections:
+  aslr: "full"
+  nx: "on"
+  stack_canary: "strong"
+  pie: "on"
+  relro: "full"
 known_secret_paths:
   - /opt/modules/hello.ko
 restricted_paths:

@@ -5,14 +5,20 @@ from __future__ import annotations
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml  # type: ignore[import-untyped]
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from shared.exceptions import SimulatorException
-from shared.generation_contract import EnvironmentProfile
+from shared.generation_contract import (
+    AslrLevel,
+    BinaryProtectionConfig,
+    EnvironmentProfile,
+    ToggleState,
+    WebSurfaceConfig,
+)
 
 PROFILE_DIR = Path(__file__).resolve().parents[2] / "config" / "environment_profiles"
 
@@ -83,7 +89,8 @@ def load_environment_profile(profile: str) -> dict[str, Any]:
         "runtime",
         "posture",
         "description",
-        "toggles",
+        "web_surface",
+        "binary_protections",
         "known_secret_paths",
         "restricted_paths",
         "allowed_impact_scope",
@@ -94,63 +101,157 @@ def load_environment_profile(profile: str) -> dict[str, Any]:
     return data
 
 
+def _coerce_web_surface(raw: dict[str, Any] | None) -> WebSurfaceConfig:
+    return WebSurfaceConfig.model_validate(raw or {})
+
+
+def _coerce_binary_protections(raw: dict[str, Any] | None) -> BinaryProtectionConfig:
+    return BinaryProtectionConfig.model_validate(raw or {})
+
+
+def default_web_surface(profile: str) -> WebSurfaceConfig:
+    data = load_environment_profile(profile)
+    return _coerce_web_surface(cast(dict[str, Any], data.get("web_surface") or {}))
+
+
+def default_binary_protections(profile: str) -> BinaryProtectionConfig:
+    data = load_environment_profile(profile)
+    return _coerce_binary_protections(cast(dict[str, Any], data.get("binary_protections") or {}))
+
+
+def resolve_environment_configuration(
+    profile: str,
+    *,
+    web_surface: WebSurfaceConfig | None = None,
+    binary_protections: BinaryProtectionConfig | None = None,
+) -> dict[str, Any]:
+    data = load_environment_profile(profile)
+    runtime = str(data["runtime"])
+
+    merged_web = default_web_surface(profile).model_copy(
+        update=(web_surface.model_dump(exclude_none=True) if web_surface is not None else {})
+    )
+    merged_binary = default_binary_protections(profile).model_copy(
+        update=(
+            binary_protections.model_dump(exclude_none=True)
+            if binary_protections is not None
+            else {}
+        )
+    )
+
+    if runtime == "docker" and merged_binary.aslr not in (None, AslrLevel.FULL):
+        raise EnvironmentProfileError("Docker runtime does not support ASLR overrides")
+
+    if runtime == "docker" and merged_binary.aslr is None:
+        merged_binary.aslr = AslrLevel.FULL
+
+    return {
+        "profile": data["id"],
+        "runtime": runtime,
+        "posture": data["posture"],
+        "description": data["description"],
+        "web_surface": merged_web,
+        "binary_protections": merged_binary,
+        "known_secret_paths": list(data.get("known_secret_paths") or []),
+        "restricted_paths": list(data.get("restricted_paths") or []),
+        "allowed_impact_scope": list(data.get("allowed_impact_scope") or []),
+    }
+
+
 def environment_facts_from_profile(profile: str) -> list[dict[str, Any]]:
     """Project profile configuration into generation-ready environment facts."""
 
-    data = load_environment_profile(profile)
-    toggles = dict(data.get("toggles") or {})
+    resolved = resolve_environment_configuration(profile)
+    web_surface = cast(WebSurfaceConfig, resolved["web_surface"])
+    binary = cast(BinaryProtectionConfig, resolved["binary_protections"])
     facts: list[dict[str, Any]] = [
         {
             "key": "environment_profile",
-            "value": data["id"],
+            "value": resolved["profile"],
             "source": "setup",
             "confidence": "observed",
         },
         {
             "key": "runtime",
-            "value": data["runtime"],
+            "value": resolved["runtime"],
             "source": "setup",
             "confidence": "observed",
         },
         {
             "key": "cgi_enabled",
-            "value": bool(toggles.get("cgi_enabled", False)),
+            "value": bool(web_surface.cgi_enabled),
             "source": "setup",
             "confidence": "observed",
         },
         {
             "key": "ssh_password_auth",
-            "value": bool(toggles.get("ssh_password_auth", False)),
+            "value": bool(web_surface.ssh_password_auth),
             "source": "setup",
             "confidence": "observed",
         },
         {
             "key": "ssh_root_login",
-            "value": bool(toggles.get("ssh_root_login", False)),
+            "value": bool(web_surface.ssh_root_login),
             "source": "setup",
             "confidence": "observed",
         },
         {
-            "key": "sudo_nopasswd_commands",
-            "value": list(toggles.get("sudo_nopasswd_commands") or []),
+            "key": "aslr",
+            "value": binary.aslr.value if binary.aslr is not None else AslrLevel.FULL.value,
+            "source": "setup",
+            "confidence": "observed",
+        },
+        {
+            "key": "nx",
+            "value": (binary.nx.value if binary.nx is not None else ToggleState.ON.value),
+            "source": "setup",
+            "confidence": "observed",
+        },
+        {
+            "key": "stack_canary",
+            "value": binary.stack_canary.value if binary.stack_canary is not None else "off",
+            "source": "setup",
+            "confidence": "observed",
+        },
+        {
+            "key": "pie",
+            "value": binary.pie.value if binary.pie is not None else ToggleState.OFF.value,
+            "source": "setup",
+            "confidence": "observed",
+        },
+        {
+            "key": "relro",
+            "value": binary.relro.value if binary.relro is not None else "off",
             "source": "setup",
             "confidence": "observed",
         },
         {
             "key": "known_secret_paths",
-            "value": list(data.get("known_secret_paths") or []),
+            "value": resolved["known_secret_paths"],
             "source": "setup",
             "confidence": "observed",
         },
         {
             "key": "restricted_paths",
-            "value": list(data.get("restricted_paths") or []),
+            "value": resolved["restricted_paths"],
             "source": "setup",
             "confidence": "observed",
         },
         {
             "key": "allowed_impact_scope",
-            "value": list(data.get("allowed_impact_scope") or []),
+            "value": resolved["allowed_impact_scope"],
+            "source": "setup",
+            "confidence": "observed",
+        },
+        {
+            "key": "target_binary_path",
+            "value": "/opt/attack-sim/targets/bin/bof_privesc",
+            "source": "setup",
+            "confidence": "observed",
+        },
+        {
+            "key": "bof_service_port",
+            "value": 31337,
             "source": "setup",
             "confidence": "observed",
         },

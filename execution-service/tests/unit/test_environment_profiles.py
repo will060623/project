@@ -17,7 +17,8 @@ def test_load_docker_defended_profile() -> None:
 
     assert profile["id"] == "docker_defended"
     assert profile["runtime"] == "docker"
-    assert profile["toggles"]["cgi_enabled"] is False
+    assert profile["web_surface"]["cgi_enabled"] is False
+    assert profile["binary_protections"]["relro"] == "full"
     assert profile["restricted_paths"] == ["/home/victim/confidential/**"]
 
 
@@ -30,7 +31,9 @@ def test_environment_facts_from_profile_include_expected_fact_shape() -> None:
     assert by_key["environment_profile"]["value"] == "docker_vulnerable"
     assert by_key["cgi_enabled"]["value"] is True
     assert by_key["ssh_password_auth"]["value"] is True
-    assert by_key["sudo_nopasswd_commands"]["value"] == []
+    assert by_key["aslr"]["value"] == "full"
+    assert by_key["nx"]["value"] == "off"
+    assert by_key["relro"]["value"] == "off"
 
 
 def test_normalize_environment_profile_rejects_cross_runtime_values() -> None:
@@ -38,3 +41,17 @@ def test_normalize_environment_profile_rejects_cross_runtime_values() -> None:
 
     with pytest.raises(EnvironmentProfileError, match="지원하지 않는 docker profile"):
         normalize_environment_profile("vm_defended", runtime="docker")
+
+
+def test_resolve_environment_configuration_rejects_docker_aslr_override() -> None:
+    from common.environment_profiles import (
+        EnvironmentProfileError,
+        resolve_environment_configuration,
+    )
+    from shared.generation_contract import AslrLevel, BinaryProtectionConfig
+
+    with pytest.raises(EnvironmentProfileError, match="ASLR overrides"):
+        resolve_environment_configuration(
+            "docker_vulnerable",
+            binary_protections=BinaryProtectionConfig(aslr=AslrLevel.OFF),
+        )

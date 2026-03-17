@@ -196,6 +196,19 @@ def test_run_streaming_prepares_requested_environment_profile(monkeypatch) -> No
             playbook_ir={
                 "playbook_name": "Profiled Demo",
                 "environment_profile": "docker_defended",
+                "metadata": {
+                    "web_surface": {
+                        "cgi_enabled": False,
+                        "ssh_root_login": False,
+                        "ssh_password_auth": True,
+                    },
+                    "binary_protections": {
+                        "nx": "on",
+                        "stack_canary": "strong",
+                        "pie": "on",
+                        "relro": "full",
+                    },
+                },
                 "steps": [
                     {
                         "step_id": "step-01",
@@ -208,5 +221,22 @@ def test_run_streaming_prepares_requested_environment_profile(monkeypatch) -> No
         )
     )
 
-    assert calls[0] == ("POST", "/api/environments/setup", {"profile": "docker_defended"})
+    assert calls[0] == (
+        "POST",
+        "/api/environments/setup",
+        {
+            "profile": "docker_defended",
+            "web_surface": {
+                "cgi_enabled": False,
+                "ssh_root_login": False,
+                "ssh_password_auth": True,
+            },
+            "binary_protections": {
+                "nx": "on",
+                "stack_canary": "strong",
+                "pie": "on",
+                "relro": "full",
+            },
+        },
+    )
     assert calls[1][1] == "/api/execute/async"

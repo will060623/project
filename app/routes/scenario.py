@@ -3,21 +3,32 @@
 from typing import Any
 
 import db
+import requests
+from config import EXECUTION_SERVICE_URL
 from converter.pipeline import run_pipeline
 from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from llm.generator import DEFAULT_MODELS, DEFAULT_OLLAMA_HOST, generate_scenario
 from pydantic import BaseModel, Field
 
 from shared.generation_contract import (
     AttackGoal,
+    BinaryProtectionConfig,
     EnvironmentFact,
     EnvironmentProfile,
     GenerationContext,
     OptimizationTarget,
+    WebSurfaceConfig,
     coerce_campaign_theme,
 )
 
 router = APIRouter(prefix="/api", tags=["scenario"])
+_CONNECT_TIMEOUT_SEC = 5.0
+_OBSERVE_TIMEOUT_SEC = 30.0
+
+
+class _EnvironmentObservationError(RuntimeError):
+    """Raised when execution-service environment observation fails."""
 
 
 class GenerateRequest(BaseModel):
@@ -32,6 +43,8 @@ class GenerateRequest(BaseModel):
     attack_goal: AttackGoal = Field(default_factory=AttackGoal)
     environment_profile: EnvironmentProfile | None = Field(default=None)
     environment_facts: list[EnvironmentFact] = Field(default_factory=list)
+    web_surface: WebSurfaceConfig = Field(default_factory=WebSurfaceConfig)
+    binary_protections: BinaryProtectionConfig = Field(default_factory=BinaryProtectionConfig)
     must_validate: list[str] = Field(default_factory=list)
     optimization_target: OptimizationTarget = Field(default=OptimizationTarget.BALANCED)
     backend: str = Field(default="ollama")
@@ -45,9 +58,120 @@ class GenerateRequest(BaseModel):
             attack_goal=self.attack_goal,
             environment_profile=self.environment_profile,
             environment_facts=self.environment_facts,
+            web_surface=self.web_surface,
+            binary_protections=self.binary_protections,
             must_validate=self.must_validate,
             optimization_target=self.optimization_target,
         )
+
+
+def _request_execution_service_json(
+    method: str,
+    path: str,
+    *,
+    json_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    url = f"{EXECUTION_SERVICE_URL.rstrip('/')}{path}"
+    try:
+        response = requests.request(
+            method=method,
+            url=url,
+            json=json_body,
+            timeout=(_CONNECT_TIMEOUT_SEC, _OBSERVE_TIMEOUT_SEC),
+        )
+    except requests.RequestException as exc:
+        raise _EnvironmentObservationError(f"execution-service request failed: {exc}") from exc
+
+    if response.status_code >= 400:
+        detail = response.text.strip()
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                detail = str(payload.get("detail") or payload.get("error") or payload)
+        except ValueError:
+            pass
+        raise _EnvironmentObservationError(
+            f"execution-service HTTP {response.status_code}: {detail or 'empty body'}"
+        )
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise _EnvironmentObservationError(
+            f"execution-service returned non-JSON response: {response.text[:200]}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise _EnvironmentObservationError("execution-service returned invalid JSON payload")
+    return payload
+
+
+def _is_docker_profile(profile: EnvironmentProfile | None) -> bool:
+    return profile in {
+        EnvironmentProfile.DOCKER_VULNERABLE,
+        EnvironmentProfile.DOCKER_DEFENDED,
+    }
+
+
+async def _hydrate_generation_context_with_observed_environment(
+    generation_context: GenerationContext,
+) -> GenerationContext:
+    requested_web_surface = generation_context.web_surface.as_dict()
+    requested_binary_protections = generation_context.binary_protections.as_dict()
+    profile = generation_context.environment_profile
+
+    if profile is None:
+        if requested_web_surface or requested_binary_protections:
+            raise HTTPException(
+                status_code=422,
+                detail="web_surface 또는 binary_protections를 지정하려면 environment_profile이 필요합니다.",
+            )
+        return generation_context
+
+    if not _is_docker_profile(profile):
+        return generation_context
+
+    setup_payload: dict[str, Any] = {"profile": profile.value}
+    if requested_web_surface:
+        setup_payload["web_surface"] = requested_web_surface
+    if requested_binary_protections:
+        setup_payload["binary_protections"] = requested_binary_protections
+
+    try:
+        setup_response = await run_in_threadpool(
+            _request_execution_service_json,
+            "POST",
+            "/api/environments/setup",
+            json_body=setup_payload,
+        )
+    except _EnvironmentObservationError as exc:
+        raise HTTPException(status_code=503, detail=f"환경 관측 실패: {exc}") from exc
+
+    observed_facts_raw = setup_response.get("facts") or []
+    observed_facts = [
+        EnvironmentFact.model_validate(item)
+        for item in observed_facts_raw
+        if isinstance(item, dict)
+    ]
+
+    observed_web_surface = WebSurfaceConfig.model_validate(
+        setup_response.get("web_surface") or requested_web_surface
+    )
+    observed_binary_raw: dict[str, Any] = {}
+    if isinstance(setup_response.get("binary_protections"), dict):
+        observed_binary_raw = dict(
+            setup_response["binary_protections"].get("observed") or {}  # type: ignore[index]
+        )
+    observed_binary_protections = BinaryProtectionConfig.model_validate(
+        observed_binary_raw or requested_binary_protections
+    )
+
+    return generation_context.model_copy(
+        update={
+            "environment_facts": observed_facts,
+            "web_surface": observed_web_surface,
+            "binary_protections": observed_binary_protections,
+        }
+    )
 
 
 def _build_generation_metadata(
@@ -64,6 +188,10 @@ def _build_generation_metadata(
         "environment_facts": [
             fact.model_dump(mode="json") for fact in generation_context.environment_facts
         ],
+        "web_surface": generation_context.web_surface.model_dump(mode="json", exclude_none=True),
+        "binary_protections": generation_context.binary_protections.model_dump(
+            mode="json", exclude_none=True
+        ),
         "must_validate": list(generation_context.must_validate),
         "optimization_target": generation_context.optimization_target.value,
     }
@@ -101,7 +229,9 @@ async def generate(req: GenerateRequest):
     """
     # STEP 2: LLM 시나리오 생성
     try:
-        generation_context = req.to_generation_context()
+        generation_context = await _hydrate_generation_context_with_observed_environment(
+            req.to_generation_context()
+        )
         scenario_json = generate_scenario(
             scenario_type=generation_context.campaign_theme,
             num_steps=req.num_steps,

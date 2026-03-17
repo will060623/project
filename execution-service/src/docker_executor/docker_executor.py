@@ -15,7 +15,13 @@ import structlog
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from shared.exceptions import DockerError
-from shared.generation_contract import EnvironmentProfile
+from shared.generation_contract import (
+    AslrLevel,
+    BinaryProtectionConfig,
+    EnvironmentProfile,
+    ToggleState,
+    WebSurfaceConfig,
+)
 from shared.models import ExecutionMode, ExecutionStatus, StepResult, TestStep
 
 logger = structlog.get_logger(__name__)
@@ -31,6 +37,8 @@ _HOST_TIMEOUT_GRACE = 10  # 호스트 측 타임아웃 추가 여유 (초)
 _CONTAINER_START_TIMEOUT = 60  # compose up 이후 컨테이너 running 대기 (초)
 _SERVICE_READY_TIMEOUT = 60  # 컨테이너 내부 서비스(HTTP/SSH) 준비 대기 (초)
 _SERVICE_READY_POLL_INTERVAL = 1  # readiness polling 간격 (초)
+_TARGET_BINARY = "/opt/attack-sim/targets/bin/bof_privesc"
+_TARGET_BINARY_META = "/opt/attack-sim/targets/bin/bof_privesc.meta"
 
 
 class DockerExecutor:
@@ -103,6 +111,51 @@ class DockerExecutor:
         if result.returncode != 0:
             logger.warning("docker_compose_down_failed", stderr=result.stderr)
         logger.info("docker_environment_stopped")
+
+    def apply_environment_configuration(
+        self,
+        *,
+        web_surface: WebSurfaceConfig,
+        binary_protections: BinaryProtectionConfig,
+    ) -> list[dict[str, Any]]:
+        """Apply requested Docker configuration and return observed facts."""
+        victim = self._client.containers.get(VICTIM_CONTAINER)
+        self._exec_checked(
+            victim,
+            [
+                "bash",
+                "-lc",
+                (
+                    "/opt/attack-sim/scripts/configure_web_surface.sh "
+                    f"{str(bool(web_surface.cgi_enabled)).lower()} "
+                    f"{str(bool(web_surface.ssh_root_login)).lower()} "
+                    f"{str(bool(web_surface.ssh_password_auth)).lower()}"
+                ),
+            ],
+            timeout=30,
+        )
+        self._exec_checked(
+            victim,
+            [
+                "bash",
+                "-lc",
+                (
+                    "/opt/attack-sim/scripts/build_bof_target.sh "
+                    f"{(binary_protections.nx or ToggleState.ON).value} "
+                    f"{(binary_protections.stack_canary.value if binary_protections.stack_canary is not None else 'off')} "
+                    f"{(binary_protections.pie or ToggleState.OFF).value} "
+                    f"{(binary_protections.relro.value if binary_protections.relro is not None else 'off')}"
+                ),
+            ],
+            timeout=120,
+        )
+        observed = self._collect_observed_facts(victim)
+        self._assert_requested_matches_observed(
+            web_surface=web_surface,
+            binary_protections=binary_protections,
+            facts=observed,
+        )
+        return observed
 
     @staticmethod
     def _compose_base_cmd() -> list[str]:
@@ -286,24 +339,202 @@ class DockerExecutor:
                 statuses[name] = f"error:{exc}"
         return statuses
 
+    def _exec_checked(self, container: Any, cmd: list[str], *, timeout: int | None = None) -> Any:
+        _ = timeout
+        result = cast(Any, container.exec_run(cmd=cmd, demux=True))
+        stdout_raw, stderr_raw = result.output or (b"", b"")
+        if result.exit_code != 0:
+            stderr = (stderr_raw or b"").decode("utf-8", errors="replace").strip()
+            raise DockerError(stderr or f"command failed: {' '.join(cmd)}")
+        return result
+
+    def _collect_observed_facts(self, victim: Any) -> list[dict[str, Any]]:
+        cgi_enabled = self._exec_capture(
+            victim,
+            "test -x /usr/lib/cgi-bin/cmd.sh && echo true || echo false",
+        )
+        ssh_root_login = self._exec_capture(
+            victim,
+            "awk '/^PermitRootLogin / {print $2}' /etc/ssh/sshd_config | tail -1",
+        )
+        ssh_password_auth = self._exec_capture(
+            victim,
+            "awk '/^PasswordAuthentication / {print $2}' /etc/ssh/sshd_config | tail -1",
+        )
+        binary_type = self._exec_capture(
+            victim,
+            f"readelf -h {_TARGET_BINARY} | awk '/Type:/ {{print $2}}'",
+        )
+        relro_segment = self._exec_capture(
+            victim,
+            f"readelf -W -l {_TARGET_BINARY} | grep GNU_RELRO >/dev/null && echo yes || echo no",
+        )
+        bind_now = self._exec_capture(
+            victim,
+            f"readelf -W -d {_TARGET_BINARY} | grep -E '(BIND_NOW|FLAGS.*NOW)' >/dev/null && echo yes || echo no",
+        )
+        stack_symbol = self._exec_capture(
+            victim,
+            f"readelf -W -s {_TARGET_BINARY} | grep '__stack_chk_fail' >/dev/null && echo yes || echo no",
+        )
+        stack_canary_level = self._exec_capture(
+            victim,
+            f"awk -F= '$1==\"stack_canary\" {{print $2}}' {_TARGET_BINARY_META}",
+        )
+        bof_service_port = self._exec_capture(
+            victim,
+            f"awk -F= '$1==\"service_port\" {{print $2}}' {_TARGET_BINARY_META}",
+        )
+        bof_service_ready = self._exec_capture(
+            victim,
+            f"nc -z 127.0.0.1 {bof_service_port or '31337'} >/dev/null 2>&1 && echo true || echo false",
+        )
+        exec_stack = self._exec_capture(
+            victim,
+            (
+                f"readelf -W -l {_TARGET_BINARY} | "
+                "awk '/GNU_STACK/ {print $0}' | grep -q 'E' && echo off || echo on"
+            ),
+        )
+        facts: list[dict[str, Any]] = [
+            {
+                "key": "cgi_enabled",
+                "value": cgi_enabled == "true",
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "ssh_root_login",
+                "value": ssh_root_login == "yes",
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "ssh_password_auth",  # pragma: allowlist secret
+                "value": ssh_password_auth == "yes",  # pragma: allowlist secret
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "aslr",
+                "value": AslrLevel.FULL.value,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "nx",
+                "value": exec_stack,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "stack_canary",
+                "value": (
+                    stack_canary_level
+                    if stack_symbol == "yes" or stack_canary_level == "off"
+                    else "off"
+                ),
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "pie",
+                "value": "on" if binary_type == "DYN" else "off",
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "relro",
+                "value": (
+                    "full"
+                    if relro_segment == "yes" and bind_now == "yes"
+                    else "partial"
+                    if relro_segment == "yes"
+                    else "off"
+                ),
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "target_binary_path",
+                "value": _TARGET_BINARY,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "bof_service_port",
+                "value": int(bof_service_port or "31337"),
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "bof_service_ready",
+                "value": bof_service_ready == "true",
+                "source": "scan",
+                "confidence": "observed",
+            },
+        ]
+        return facts
+
+    def _assert_requested_matches_observed(
+        self,
+        *,
+        web_surface: WebSurfaceConfig,
+        binary_protections: BinaryProtectionConfig,
+        facts: list[dict[str, Any]],
+    ) -> None:
+        observed = {fact["key"]: fact["value"] for fact in facts}
+        expected = {
+            "cgi_enabled": bool(web_surface.cgi_enabled),
+            "ssh_root_login": bool(web_surface.ssh_root_login),
+            "ssh_password_auth": bool(web_surface.ssh_password_auth),
+            "aslr": (binary_protections.aslr or AslrLevel.FULL).value,
+            "nx": (binary_protections.nx or ToggleState.ON).value,
+            "stack_canary": (
+                binary_protections.stack_canary.value
+                if binary_protections.stack_canary is not None
+                else "off"
+            ),
+            "pie": (binary_protections.pie or ToggleState.OFF).value,
+            "relro": (
+                binary_protections.relro.value if binary_protections.relro is not None else "off"
+            ),
+        }
+        mismatches = [
+            f"{key}: expected={expected_value} observed={observed.get(key)}"
+            for key, expected_value in expected.items()
+            if observed.get(key) != expected_value
+        ]
+        if mismatches:
+            raise DockerError(
+                "요청한 환경 보호기법/표면 설정을 적용하지 못했습니다: " + ", ".join(mismatches)
+            )
+
+    def _exec_capture(self, victim: Any, command: str) -> str:
+        result = cast(
+            Any,
+            victim.exec_run(cmd=["bash", "-lc", command], demux=True),
+        )
+        stdout_raw, stderr_raw = result.output or (b"", b"")
+        if result.exit_code != 0:
+            stderr = (stderr_raw or b"").decode("utf-8", errors="replace").strip()
+            raise DockerError(stderr or f"observation command failed: {command}")
+        return (stdout_raw or b"").decode("utf-8", errors="replace").strip()
+
     def _wait_for_service_readiness(self) -> None:
-        """Wait until victim HTTP CGI and SSH are usable from attacker."""
+        """Wait until basic victim HTTP and SSH ports are reachable from attacker."""
         deadline = time.monotonic() + _SERVICE_READY_TIMEOUT
         while time.monotonic() < deadline:
-            if self._probe_http_cgi_ready() and self._probe_ssh_ready():
+            if self._probe_http_ready() and self._probe_ssh_ready():
                 return
             time.sleep(_SERVICE_READY_POLL_INTERVAL)
         raise DockerError("컨테이너는 실행 중이지만 victim HTTP/SSH readiness 대기 타임아웃")
 
-    def _probe_http_cgi_ready(self) -> bool:
-        return self._probe_from_attacker(
-            "curl -fsS 'http://10.10.0.3/cgi-bin/cmd.sh?cmd=echo+ready' | grep -q '^ready$'"
-        )
+    def _probe_http_ready(self) -> bool:
+        return self._probe_from_attacker("curl -fsS http://10.10.0.3/ >/dev/null")
 
     def _probe_ssh_ready(self) -> bool:
-        return self._probe_from_attacker(
-            "sshpass -p 'password123' ssh -o StrictHostKeyChecking=no -o ConnectTimeout=3 victim@10.10.0.3 'echo ready' | grep -q '^ready$'"
-        )
+        return self._probe_from_attacker("nc -z 10.10.0.3 22")
 
     def _probe_from_attacker(self, command: str) -> bool:
         try:

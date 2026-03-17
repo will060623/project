@@ -10,6 +10,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 
+from shared.exceptions import DockerError  # noqa: E402
+from shared.generation_contract import (  # noqa: E402
+    BinaryProtectionConfig,
+    RelroLevel,
+    StackCanaryLevel,
+    ToggleState,
+    WebSurfaceConfig,
+)
 from shared.models import ExecutionMode, ExecutionStatus, TestStep  # noqa: E402
 
 
@@ -338,3 +346,69 @@ class TestDockerExecutor:
 
         executor = DockerExecutor()
         assert executor._probe_from_attacker("echo ready") is True
+
+    @patch("docker.from_env")
+    def test_assert_requested_matches_observed_passes_on_exact_match(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        executor._assert_requested_matches_observed(
+            web_surface=WebSurfaceConfig(
+                cgi_enabled=False,
+                ssh_root_login=False,
+                ssh_password_auth=True,
+            ),
+            binary_protections=BinaryProtectionConfig(
+                nx=ToggleState.ON,
+                stack_canary=StackCanaryLevel.STRONG,
+                pie=ToggleState.ON,
+                relro=RelroLevel.FULL,
+            ),
+            facts=[
+                {"key": "cgi_enabled", "value": False},
+                {"key": "ssh_root_login", "value": False},
+                {"key": "ssh_password_auth", "value": True},
+                {"key": "aslr", "value": "full"},
+                {"key": "nx", "value": "on"},
+                {"key": "stack_canary", "value": "strong"},
+                {"key": "pie", "value": "on"},
+                {"key": "relro", "value": "full"},
+            ],
+        )
+
+    @patch("docker.from_env")
+    def test_assert_requested_matches_observed_raises_on_mismatch(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        with pytest.raises(DockerError, match="expected=on observed=off"):
+            executor._assert_requested_matches_observed(
+                web_surface=WebSurfaceConfig(
+                    cgi_enabled=True,
+                    ssh_root_login=True,
+                    ssh_password_auth=True,
+                ),
+                binary_protections=BinaryProtectionConfig(nx=ToggleState.ON),
+                facts=[
+                    {"key": "cgi_enabled", "value": True},
+                    {"key": "ssh_root_login", "value": True},
+                    {"key": "ssh_password_auth", "value": True},
+                    {"key": "aslr", "value": "full"},
+                    {"key": "nx", "value": "off"},
+                    {"key": "stack_canary", "value": "off"},
+                    {"key": "pie", "value": "off"},
+                    {"key": "relro", "value": "off"},
+                ],
+            )

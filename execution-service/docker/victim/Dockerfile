@@ -36,6 +36,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rsync \
     net-tools \
     tar \
+    build-essential \
+    binutils \
     && rm -rf /var/lib/apt/lists/*
 
 # ============================================================
@@ -79,6 +81,10 @@ RUN chmod +x /usr/lib/cgi-bin/cmd.sh /usr/lib/cgi-bin/upload.sh
 
 COPY profiles/ /opt/attack-sim/profiles/
 RUN chmod +x /opt/attack-sim/profiles/*.sh
+
+COPY targets/ /opt/attack-sim/targets/
+COPY scripts/ /opt/attack-sim/scripts/
+RUN chmod +x /opt/attack-sim/scripts/*.sh
 
 # 로그 디렉토리
 RUN mkdir -p /var/log/attack-sim

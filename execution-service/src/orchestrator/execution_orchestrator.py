@@ -13,6 +13,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 import structlog
 import yaml  # type: ignore[import-untyped]
@@ -22,15 +23,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from common.config import DEFAULT_VARIABLES
 from common.environment_profiles import (
     DEFAULT_DOCKER_PROFILE,
+    default_binary_protections,
+    default_web_surface,
     environment_facts_from_profile,
     load_environment_profile,
     normalize_environment_profile,
+    resolve_environment_configuration,
 )
 from common.safety_guard import CommandVerdict, SafetyGuard
 from common.template_resolver import build_variable_context, resolve_command
 from docker_executor.docker_executor import DockerExecutor
 from orchestrator.selector import select_execution_mode
 from shared.exceptions import DockerError
+from shared.generation_contract import BinaryProtectionConfig, WebSurfaceConfig
 from shared.models import (
     ExecuteRequest,
     ExecutionMode,
@@ -69,6 +74,9 @@ class ExecutionOrchestrator:
         self._active_executions = 0
         self._active_vm_executions = 0
         self._docker_environment_profile = DEFAULT_DOCKER_PROFILE.value
+        self._docker_web_surface = default_web_surface(DEFAULT_DOCKER_PROFILE.value)
+        self._docker_binary_protections = default_binary_protections(DEFAULT_DOCKER_PROFILE.value)
+        self._docker_observed_facts = environment_facts_from_profile(DEFAULT_DOCKER_PROFILE.value)
         self._cancelled: set[str] = set()
 
     @property
@@ -222,7 +230,7 @@ class ExecutionOrchestrator:
             self._docker_environment_profile, runtime="docker"
         )
         profile = load_environment_profile(profile_name)
-        facts = environment_facts_from_profile(profile_name)
+        facts = list(self._docker_observed_facts)
 
         return {
             "environments": [
@@ -235,6 +243,19 @@ class ExecutionOrchestrator:
                     "description": profile.get("description"),
                     "containers": ["sim-attacker", "sim-victim"],
                     "network": "attack-net",
+                    "web_surface": self._docker_web_surface.model_dump(
+                        mode="json", exclude_none=True
+                    ),
+                    "binary_protections": {
+                        "requested": self._docker_binary_protections.model_dump(
+                            mode="json", exclude_none=True
+                        ),
+                        "observed": {
+                            fact["key"]: fact["value"]
+                            for fact in facts
+                            if fact["key"] in {"aslr", "nx", "stack_canary", "pie", "relro"}
+                        },
+                    },
                     "facts": facts,
                     "allowed_impact_scope": profile.get("allowed_impact_scope", []),
                     "restricted_paths": profile.get("restricted_paths", []),
@@ -242,13 +263,23 @@ class ExecutionOrchestrator:
             ],
         }
 
-    def setup_environment(self, profile: str | None = None) -> None:
+    def setup_environment(
+        self,
+        profile: str | None = None,
+        web_surface: WebSurfaceConfig | None = None,
+        binary_protections: BinaryProtectionConfig | None = None,
+    ) -> None:
         """외부 요청으로 Docker 환경을 시작한다.
 
         레퍼런스 카운팅에 참여하여 cleanup=True 실행이 환경을 파괴하지 않도록 한다.
         teardown_environment()로 명시적으로 해제해야 한다.
         """
         requested_profile = normalize_environment_profile(profile, runtime="docker")
+        resolved = resolve_environment_configuration(
+            requested_profile,
+            web_surface=web_surface,
+            binary_protections=binary_protections,
+        )
         with self._env_lock:
             running = self.docker_executor.is_environment_running()
             if running and self._docker_environment_profile != requested_profile:
@@ -259,6 +290,16 @@ class ExecutionOrchestrator:
                 self.docker_executor.stop_environment()
             self._docker_environment_profile = requested_profile
         self._acquire_docker_env(requested_profile)
+        observed = self.docker_executor.apply_environment_configuration(
+            web_surface=cast(WebSurfaceConfig, resolved["web_surface"]),
+            binary_protections=cast(BinaryProtectionConfig, resolved["binary_protections"]),
+        )
+        with self._env_lock:
+            self._docker_web_surface = cast(WebSurfaceConfig, resolved["web_surface"])
+            self._docker_binary_protections = cast(
+                BinaryProtectionConfig, resolved["binary_protections"]
+            )
+            self._docker_observed_facts = observed
 
     def teardown_environment(self) -> None:
         """외부 요청으로 Docker 환경을 정리한다.

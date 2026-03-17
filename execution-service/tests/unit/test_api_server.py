@@ -427,12 +427,35 @@ class TestEnvironmentEndpoints:
 
     def test_setup_environment_accepts_profile(self, client) -> None:
         from api.server import orchestrator
+        from shared.generation_contract import BinaryProtectionConfig, WebSurfaceConfig
 
         summary = {
             "environments": [
                 {
                     "id": "docker-default",
                     "profile": "docker_defended",
+                    "web_surface": {
+                        "cgi_enabled": False,
+                        "ssh_root_login": False,
+                        "ssh_password_auth": True,
+                    },
+                    "binary_protections": {
+                        "requested": {
+                            "aslr": "full",
+                            "nx": "on",
+                            "stack_canary": "strong",
+                            "pie": "on",
+                            "relro": "full",
+                        },
+                        "observed": {
+                            "aslr": "full",
+                            "nx": "on",
+                            "stack_canary": "strong",
+                            "pie": "on",
+                            "relro": "full",
+                        },
+                    },
+                    "facts": [{"key": "relro", "value": "full"}],
                 }
             ]
         }
@@ -445,7 +468,12 @@ class TestEnvironmentEndpoints:
 
         assert response.status_code == 200
         assert response.json()["profile"] == "docker_defended"
-        mock_setup.assert_called_once_with("docker_defended")
+        assert response.json()["facts"][0]["key"] == "relro"
+        mock_setup.assert_called_once_with(
+            "docker_defended",
+            WebSurfaceConfig(),
+            BinaryProtectionConfig(),
+        )
 
 
 class TestPlaybookFileEndpoints:

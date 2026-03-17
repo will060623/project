@@ -3,21 +3,34 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+from fastapi import HTTPException
+
 APP_ROOT = Path(__file__).resolve().parents[1]
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
 from llm.generator import _compose_selection_seed, _format_generation_context  # noqa: E402
-from routes.scenario import GenerateRequest, _build_generation_metadata  # noqa: E402
+from routes.scenario import (  # noqa: E402
+    GenerateRequest,
+    _build_generation_metadata,
+    _hydrate_generation_context_with_observed_environment,
+)
 
 from shared.generation_contract import (  # noqa: E402
+    AslrLevel,
     AttackGoal,
     AttackGoalType,
+    BinaryProtectionConfig,
     EnvironmentFact,
     EnvironmentProfile,
     FactConfidence,
     FactSource,
     OptimizationTarget,
+    RelroLevel,
+    StackCanaryLevel,
+    ToggleState,
+    WebSurfaceConfig,
 )
 
 
@@ -127,6 +140,17 @@ def test_build_generation_metadata_embeds_profile_and_facts() -> None:
                 confidence=FactConfidence.OBSERVED,
             )
         ],
+        web_surface=WebSurfaceConfig(
+            cgi_enabled=False,
+            ssh_root_login=False,
+            ssh_password_auth=True,
+        ),
+        binary_protections=BinaryProtectionConfig(
+            nx=ToggleState.ON,
+            stack_canary=StackCanaryLevel.STRONG,
+            pie=ToggleState.ON,
+            relro=RelroLevel.FULL,
+        ),
         must_validate=["sudo -l output"],
         optimization_target=OptimizationTarget.SUCCESS_RATE,
     )
@@ -140,4 +164,108 @@ def test_build_generation_metadata_embeds_profile_and_facts() -> None:
     assert metadata["environment_profile"] == "docker_defended"
     assert metadata["attack_goal"]["primary_goal"] == "privilege_escalation"
     assert metadata["environment_facts"][0]["key"] == "cgi_enabled"
+    assert metadata["web_surface"]["cgi_enabled"] is False
+    assert metadata["binary_protections"]["stack_canary"] == "strong"
     assert metadata["must_validate"] == ["sudo -l output"]
+
+
+@pytest.mark.asyncio
+async def test_generation_context_is_hydrated_from_observed_environment(monkeypatch) -> None:
+    req = GenerateRequest(
+        attack_type="web foothold",
+        environment_profile=EnvironmentProfile.DOCKER_DEFENDED,
+        web_surface=WebSurfaceConfig(
+            cgi_enabled=False,
+            ssh_root_login=False,
+            ssh_password_auth=True,
+        ),
+        binary_protections=BinaryProtectionConfig(
+            nx=ToggleState.ON,
+            stack_canary=StackCanaryLevel.STRONG,
+            pie=ToggleState.ON,
+            relro=RelroLevel.FULL,
+        ),
+    )
+
+    calls: list[tuple[str, str, dict[str, object] | None]] = []
+
+    def fake_request(method: str, path: str, *, json_body=None):
+        calls.append((method, path, json_body))
+        return {
+            "profile": "docker_defended",
+            "web_surface": {
+                "cgi_enabled": False,
+                "ssh_root_login": False,
+                "ssh_password_auth": True,
+            },
+            "binary_protections": {
+                "requested": {
+                    "nx": "on",
+                    "stack_canary": "strong",
+                    "pie": "on",
+                    "relro": "full",
+                },
+                "observed": {
+                    "aslr": "full",
+                    "nx": "on",
+                    "stack_canary": "strong",
+                    "pie": "on",
+                    "relro": "full",
+                },
+            },
+            "facts": [
+                {
+                    "key": "cgi_enabled",
+                    "value": False,
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+                {
+                    "key": "relro",
+                    "value": "full",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+            ],
+        }
+
+    monkeypatch.setattr("routes.scenario._request_execution_service_json", fake_request)
+
+    hydrated = await _hydrate_generation_context_with_observed_environment(
+        req.to_generation_context()
+    )
+
+    assert calls == [
+        (
+            "POST",
+            "/api/environments/setup",
+            {
+                "profile": "docker_defended",
+                "web_surface": {
+                    "cgi_enabled": False,
+                    "ssh_root_login": False,
+                    "ssh_password_auth": True,
+                },
+                "binary_protections": {
+                    "nx": "on",
+                    "stack_canary": "strong",
+                    "pie": "on",
+                    "relro": "full",
+                },
+            },
+        )
+    ]
+    assert [fact.key for fact in hydrated.environment_facts] == ["cgi_enabled", "relro"]
+    assert hydrated.binary_protections.aslr == AslrLevel.FULL
+    assert hydrated.binary_protections.relro == RelroLevel.FULL
+
+
+@pytest.mark.asyncio
+async def test_generation_context_requires_profile_when_toggles_are_requested() -> None:
+    req = GenerateRequest(
+        attack_type="web foothold",
+        web_surface=WebSurfaceConfig(cgi_enabled=False),
+    )
+
+    with pytest.raises(HTTPException, match="environment_profile"):
+        await _hydrate_generation_context_with_observed_environment(req.to_generation_context())

@@ -3,11 +3,15 @@ runtime: docker
 posture: defended
 description: |
   Hardened Docker lab that removes public CGI execution and easy sudo-based privilege escalation.
-toggles:
+web_surface:
   cgi_enabled: false
   ssh_password_auth: true
   ssh_root_login: false
-  sudo_nopasswd_commands: []
+binary_protections:
+  nx: "on"
+  stack_canary: "strong"
+  pie: "on"
+  relro: "full"
 known_secret_paths:
   - /home/victim/confidential/secrets.txt
   - /home/victim/confidential/internal_doc.txt

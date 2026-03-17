@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from orchestrator.execution_orchestrator import ExecutionOrchestrator
 from shared.exceptions import DockerError, SimulatorException
+from shared.generation_contract import BinaryProtectionConfig, WebSurfaceConfig
 from shared.models import ExecuteRequest, ExecutionOptions, ExecutionResult, ExecutionStatus
 
 logger = structlog.get_logger(__name__)
@@ -122,6 +123,8 @@ class EnvironmentSetupRequest(BaseModel):
         default=None,
         description="환경 프로파일 이름 (예: docker_vulnerable, docker_defended)",
     )
+    web_surface: WebSurfaceConfig = Field(default_factory=WebSurfaceConfig)
+    binary_protections: BinaryProtectionConfig = Field(default_factory=BinaryProtectionConfig)
 
 
 async def _preflight_error_response(request: ExecuteRequest) -> JSONResponse | None:
@@ -345,13 +348,26 @@ async def setup_environment(request: EnvironmentSetupRequest | None = None) -> d
     try:
         loop = asyncio.get_running_loop()
         profile = request.profile if request is not None else None
-        await loop.run_in_executor(None, orchestrator.setup_environment, profile)
+        web_surface = request.web_surface if request is not None else WebSurfaceConfig()
+        binary_protections = (
+            request.binary_protections if request is not None else BinaryProtectionConfig()
+        )
+        await loop.run_in_executor(
+            None,
+            orchestrator.setup_environment,
+            profile,
+            web_surface,
+            binary_protections,
+        )
         summary = await loop.run_in_executor(None, orchestrator.get_environment_summary)
         current = summary.get("environments", [{}])[0]
         return {
             "status": "started",
             "message": "Docker 환경이 시작되었습니다.",
             "profile": current.get("profile"),
+            "web_surface": current.get("web_surface"),
+            "binary_protections": current.get("binary_protections"),
+            "facts": current.get("facts"),
         }
     except DockerError as e:
         logger.error("docker_setup_error", error=str(e))
