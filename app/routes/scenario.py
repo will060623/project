@@ -277,6 +277,14 @@ async def generate(req: GenerateRequest):
             if generation_context.environment_profile is not None
             else None
         ),
+        "web_surface": generation_context.web_surface.model_dump(mode="json", exclude_none=True),
+        "binary_protections": generation_context.binary_protections.model_dump(
+            mode="json",
+            exclude_none=True,
+        ),
+        "environment_facts": [
+            fact.model_dump(mode="json") for fact in generation_context.environment_facts
+        ],
         "must_validate": generation_context.must_validate,
         "steps": [
             {

@@ -22,6 +22,16 @@ def test_health_includes_dashboard_fields() -> None:
     assert body["timestamp"]
 
 
+def test_root_dashboard_includes_environment_controls() -> None:
+    client = TestClient(app)
+    resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.text
+    assert 'id="environment-profile"' in html
+    assert 'id="preview-environment-card"' in html
+    assert 'id="prot-stack-canary"' in html
+
+
 def test_list_executions_dashboard_shape(monkeypatch) -> None:
     monkeypatch.setattr(
         "routes.execution.db.list_runs_page",

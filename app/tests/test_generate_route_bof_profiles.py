@@ -129,6 +129,10 @@ def test_generate_route_uses_observed_weak_facts_for_real_bof_path(monkeypatch) 
     assert response.status_code == 200
     body = response.json()
     assert body["scenario_id"] == "scn-weak-1"
+    assert body["environment_profile"] == "docker_vulnerable"
+    assert body["web_surface"]["cgi_enabled"] is True
+    assert body["binary_protections"]["stack_canary"] == "off"
+    assert any(f["key"] == "target_binary_path" for f in body["environment_facts"])
     assert len(body["steps"]) == 4
     assert body["steps"][0]["technique"].startswith("T1190")
     assert (
@@ -222,6 +226,10 @@ def test_generate_route_uses_observed_hardened_facts_for_blocked_bof_path(
     assert response.status_code == 200
     body = response.json()
     assert body["scenario_id"] == "scn-hard-1"
+    assert body["environment_profile"] == "docker_defended"
+    assert body["web_surface"]["cgi_enabled"] is False
+    assert body["binary_protections"]["stack_canary"] == "strong"
+    assert any(f["key"] == "target_binary_path" for f in body["environment_facts"])
     assert len(body["steps"]) == 5
     assert body["steps"][0]["technique"].startswith("T1078")
     assert "DIRECT_BOF_BLOCKED" in body["steps"][3]["parameters"]["command"]
