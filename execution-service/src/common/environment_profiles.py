@@ -145,6 +145,9 @@ def resolve_environment_configuration(
     if runtime == "docker" and merged_binary.aslr is None:
         merged_binary.aslr = AslrLevel.FULL
 
+    if runtime == "vm" and merged_web.cgi_enabled not in (None, False):
+        raise EnvironmentProfileError("VM runtime does not support CGI overrides")
+
     return {
         "profile": data["id"],
         "runtime": runtime,

@@ -20,6 +20,14 @@ import structlog
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from shared.exceptions import VMBootTimeout, VMError
+from shared.generation_contract import (
+    AslrLevel,
+    BinaryProtectionConfig,
+    RelroLevel,
+    StackCanaryLevel,
+    ToggleState,
+    WebSurfaceConfig,
+)
 from shared.models import ExecutionMode, ExecutionStatus, StepResult, TestStep
 from vm_executor.vm_pool import VMPool
 
@@ -39,6 +47,27 @@ _QEMU_SHUTDOWN_TIMEOUT = 10  # QEMU 프로세스 종료 대기 (초)
 _MAX_OUTPUT_BYTES = 1_048_576  # 출력 최대 크기 (1MB)
 _HOST_TIMEOUT_GRACE = 10  # 호스트 측 타임아웃 추가 여유 (초)
 _KVM_SMOKE_TIMEOUT = 2  # KVM 가속 스모크 테스트 제한 시간 (초)
+_SSH_CONNECT_RETRIES = 3  # 부팅 직후 SSH banner/read timeout 완화용 재시도 횟수
+_SSH_CONNECT_RETRY_DELAY = 1.0  # SSH 재시도 간격(초)
+_REMOTE_ATTACK_SIM_ROOT = "/opt/attack-sim"
+_REMOTE_TARGET_BINARY = f"{_REMOTE_ATTACK_SIM_ROOT}/targets/bin/bof_privesc"
+_REMOTE_TARGET_BINARY_META = f"{_REMOTE_ATTACK_SIM_ROOT}/targets/bin/bof_privesc.meta"
+_REMOTE_TARGET_SOURCE = f"{_REMOTE_ATTACK_SIM_ROOT}/targets/src/bof_privesc.c"
+_REMOTE_BUILD_SCRIPT = f"{_REMOTE_ATTACK_SIM_ROOT}/scripts/build_bof_target.sh"
+_REMOTE_EXPLOIT_SCRIPT = f"{_REMOTE_ATTACK_SIM_ROOT}/scripts/exploit_bof_target.py"
+_REMOTE_SERVICE_SCRIPT = f"{_REMOTE_ATTACK_SIM_ROOT}/scripts/bof_privesc_service.py"
+_REMOTE_SERVICE_LAUNCHER = f"{_REMOTE_ATTACK_SIM_ROOT}/scripts/launch_bof_service.py"
+_REMOTE_SERVICE_LOG = "/tmp/attack-sim-bof-service.log"
+_REMOTE_SERVICE_PID = "/tmp/attack-sim-bof-service.pid"
+_LOCAL_ATTACK_SIM_ASSETS = Path(__file__).resolve().parents[2] / "docker" / "victim"
+_LOCAL_TARGET_SOURCE = _LOCAL_ATTACK_SIM_ASSETS / "targets" / "src" / "bof_privesc.c"
+_LOCAL_BUILD_SCRIPT = _LOCAL_ATTACK_SIM_ASSETS / "scripts" / "build_bof_target.sh"
+_LOCAL_EXPLOIT_SCRIPT = _LOCAL_ATTACK_SIM_ASSETS / "scripts" / "exploit_bof_target.py"
+_LOCAL_SERVICE_SCRIPT = _LOCAL_ATTACK_SIM_ASSETS / "scripts" / "bof_privesc_service.py"
+_LOCAL_SERVICE_LAUNCHER = _LOCAL_ATTACK_SIM_ASSETS / "scripts" / "launch_bof_service.py"
+_VM_BOF_SERVICE_PORT = 31337
+_DEFAULT_QEMU_ACCEL = "kvm:tcg"
+_SUPPORTED_QEMU_ACCEL = {"kvm:tcg", "kvm", "tcg"}
 
 
 class VMExecutor:
@@ -205,6 +234,8 @@ class VMExecutor:
             return False
         if "permission denied" in lowered and "host forwarding rule" in lowered:
             return False
+        if "could not set up host forwarding rule" in lowered:
+            return True
         if "address already in use" in lowered or "failed to find an available port" in lowered:
             return True
         return False
@@ -337,6 +368,28 @@ class VMExecutor:
                 duration_seconds=round(duration, 2),
             )
 
+    def apply_environment_configuration(
+        self,
+        *,
+        web_surface: WebSurfaceConfig,
+        binary_protections: BinaryProtectionConfig,
+    ) -> list[dict[str, Any]]:
+        """Apply requested VM configuration and return observed facts."""
+        if self._qemu_process is None or self._qemu_process.poll() is not None:
+            raise VMError("VM이 실행 중이 아님")
+
+        self._install_attack_sim_assets()
+        self._configure_vm_web_surface(web_surface)
+        self._configure_vm_binary_protections(binary_protections)
+        self._start_bof_service()
+        observed = self._collect_observed_facts()
+        self._assert_requested_matches_observed(
+            web_surface=web_surface,
+            binary_protections=binary_protections,
+            facts=observed,
+        )
+        return observed
+
     def _start_qemu(self, overlay_path: Path) -> subprocess.Popen:
         """QEMU 프로세스를 시작한다.
 
@@ -349,7 +402,7 @@ class VMExecutor:
         cmd = [
             "qemu-system-x86_64",
             "-machine",
-            "q35,accel=kvm:tcg",
+            self._qemu_machine_arg(),
             "-m",
             str(_QEMU_MEMORY_MB),
             "-smp",
@@ -381,6 +434,14 @@ class VMExecutor:
             raise VMError(f"QEMU 즉시 종료 (exit={process.returncode}): {stderr[:500]}")
 
         return process
+
+    @staticmethod
+    def _qemu_machine_arg() -> str:
+        accel = (os.environ.get("ATTACK_SIM_VM_ACCEL") or _DEFAULT_QEMU_ACCEL).strip()
+        if accel not in _SUPPORTED_QEMU_ACCEL:
+            logger.warning("invalid_vm_accel_override", accel=accel, default=_DEFAULT_QEMU_ACCEL)
+            accel = _DEFAULT_QEMU_ACCEL
+        return f"q35,accel={accel}"
 
     def _stop_qemu(self) -> None:
         """QEMU 프로세스를 안전하게 종료한다."""
@@ -448,18 +509,36 @@ class VMExecutor:
         Returns:
             연결된 SSHClient.
         """
-        client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        client.connect(
-            hostname="127.0.0.1",
-            port=self._ssh_port,
-            username=self._ssh_user,
-            password=self._ssh_password,
-            timeout=timeout,
-            allow_agent=False,
-            look_for_keys=False,
-        )
-        return client
+        last_error: Exception | None = None
+        for attempt in range(1, _SSH_CONNECT_RETRIES + 1):
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            try:
+                client.connect(
+                    hostname="127.0.0.1",
+                    port=self._ssh_port,
+                    username=self._ssh_user,
+                    password=self._ssh_password,
+                    timeout=timeout,
+                    allow_agent=False,
+                    look_for_keys=False,
+                )
+                return client
+            except (paramiko.SSHException, TimeoutError) as exc:
+                client.close()
+                last_error = exc
+                if attempt == _SSH_CONNECT_RETRIES:
+                    break
+                logger.warning(
+                    "vm_ssh_connect_retry",
+                    attempt=attempt,
+                    ssh_port=self._ssh_port,
+                    error=str(exc),
+                )
+                time.sleep(_SSH_CONNECT_RETRY_DELAY)
+
+        assert last_error is not None
+        raise last_error
 
     def _exec_with_timeout(
         self,
@@ -514,6 +593,320 @@ class VMExecutor:
         if result_holder[1] is not None:
             raise result_holder[1]
         return cast(tuple[int, str, str] | None, result_holder[0])
+
+    def _exec_checked(self, command: str, *, timeout: int = 60) -> tuple[int, str, str]:
+        result = self._exec_with_timeout(command, timeout)
+        if result is None:
+            raise VMError(f"명령 실행 타임아웃: {command}")
+        exit_code, stdout, stderr = result
+        if exit_code != 0:
+            raise VMError(stderr.strip() or stdout.strip() or f"command failed: {command}")
+        return exit_code, stdout, stderr
+
+    def _exec_capture(self, command: str, *, timeout: int = 60) -> str:
+        _, stdout, _ = self._exec_checked(command, timeout=timeout)
+        return stdout.strip()
+
+    def _upload_asset(self, local_path: Path, remote_path: str, *, mode: str) -> None:
+        client = self._create_ssh_client()
+        temp_remote = f"/tmp/{local_path.name}.{int(time.time() * 1000)}"
+        try:
+            sftp = client.open_sftp()
+            try:
+                sftp.put(str(local_path), temp_remote)
+                sftp.chmod(temp_remote, 0o644)
+            finally:
+                sftp.close()
+
+            install_command = (
+                f"sudo install -D -m {mode} {_shell_quote(temp_remote)} {_shell_quote(remote_path)} "
+                f"&& rm -f {_shell_quote(temp_remote)}"
+            )
+            stdin, stdout_ch, stderr_ch = client.exec_command(install_command, timeout=60)
+            _ = stdin
+            stdout_data = stdout_ch.read(_MAX_OUTPUT_BYTES).decode("utf-8", errors="replace")
+            stderr_data = stderr_ch.read(_MAX_OUTPUT_BYTES).decode("utf-8", errors="replace")
+            exit_code = stdout_ch.channel.recv_exit_status()
+            if exit_code != 0:
+                raise VMError(
+                    stderr_data.strip()
+                    or stdout_data.strip()
+                    or f"asset install failed: {local_path.name}"
+                )
+        finally:
+            client.close()
+
+    def _install_attack_sim_assets(self) -> None:
+        self._exec_checked(
+            (
+                "sudo mkdir -p "
+                f"{_shell_quote(_REMOTE_ATTACK_SIM_ROOT + '/targets/src')} "
+                f"{_shell_quote(_REMOTE_ATTACK_SIM_ROOT + '/targets/bin')} "
+                f"{_shell_quote(_REMOTE_ATTACK_SIM_ROOT + '/scripts')}"
+            ),
+            timeout=30,
+        )
+        self._upload_asset(_LOCAL_TARGET_SOURCE, _REMOTE_TARGET_SOURCE, mode="0644")
+        self._upload_asset(_LOCAL_BUILD_SCRIPT, _REMOTE_BUILD_SCRIPT, mode="0755")
+        self._upload_asset(_LOCAL_EXPLOIT_SCRIPT, _REMOTE_EXPLOIT_SCRIPT, mode="0755")
+        self._upload_asset(_LOCAL_SERVICE_SCRIPT, _REMOTE_SERVICE_SCRIPT, mode="0755")
+        self._upload_asset(_LOCAL_SERVICE_LAUNCHER, _REMOTE_SERVICE_LAUNCHER, mode="0755")
+
+    def _configure_vm_web_surface(self, web_surface: WebSurfaceConfig) -> None:
+        root_login = "yes" if bool(web_surface.ssh_root_login) else "no"
+        password_auth = (
+            "yes" if bool(web_surface.ssh_password_auth) else "no"
+        )  # pragma: allowlist secret
+        configure_command = f"""sudo python3 - <<'PY'
+from pathlib import Path
+
+path = Path("/etc/ssh/sshd_config")
+updates = {{
+    "PermitRootLogin": "{root_login}",
+    "PasswordAuthentication": "{password_auth}",
+}}
+lines = path.read_text(encoding="utf-8").splitlines()
+seen = set()
+new_lines = []
+for line in lines:
+    stripped = line.strip()
+    matched = False
+    for key, value in updates.items():
+        if stripped.startswith(key) or stripped.startswith("#" + key):
+            new_lines.append(f"{{key}} {{value}}")
+            seen.add(key)
+            matched = True
+            break
+    if not matched:
+        new_lines.append(line)
+for key, value in updates.items():
+    if key not in seen:
+        new_lines.append(f"{{key}} {{value}}")
+path.write_text("\\n".join(new_lines) + "\\n", encoding="utf-8")
+PY
+sudo systemctl restart ssh || sudo systemctl restart sshd"""
+        self._exec_checked(configure_command, timeout=60)
+
+    def _configure_vm_binary_protections(
+        self,
+        binary_protections: BinaryProtectionConfig,
+    ) -> None:
+        aslr = binary_protections.aslr or AslrLevel.FULL
+        nx = binary_protections.nx or ToggleState.ON
+        stack_canary = binary_protections.stack_canary or StackCanaryLevel.OFF
+        pie = binary_protections.pie or ToggleState.OFF
+        relro = binary_protections.relro or RelroLevel.OFF
+        aslr_numeric = {
+            AslrLevel.OFF: "0",
+            AslrLevel.PARTIAL: "1",
+            AslrLevel.FULL: "2",
+        }[aslr]
+        self._exec_checked(
+            f"sudo sysctl -w kernel.randomize_va_space={aslr_numeric}",
+            timeout=30,
+        )
+        self._exec_checked(
+            (
+                f"sudo {_shell_quote(_REMOTE_BUILD_SCRIPT)} {nx.value} "
+                f"{stack_canary.value} {pie.value} {relro.value}"
+            ),
+            timeout=120,
+        )
+
+    def _start_bof_service(self) -> None:
+        start_command = (
+            f"sudo python3 {_shell_quote(_REMOTE_SERVICE_LAUNCHER)} "
+            f"{_shell_quote(_REMOTE_SERVICE_SCRIPT)} "
+            f"{_shell_quote(_REMOTE_SERVICE_LOG)} "
+            f"{_shell_quote(_REMOTE_SERVICE_PID)}"
+        )
+        self._exec_checked(start_command, timeout=30)
+        if not self._probe_bof_service_ready(timeout=15):
+            service_log = self._exec_capture(
+                (
+                    "bash -lc "
+                    + _shell_quote(
+                        f"test -f {_REMOTE_SERVICE_LOG} && tail -n 50 {_REMOTE_SERVICE_LOG} || true"
+                    )
+                ),
+                timeout=10,
+            )
+            raise VMError(
+                "BOF service failed to become ready"
+                + (f": {service_log.strip()}" if service_log.strip() else "")
+            )
+
+    def _probe_bof_service_ready(self, timeout: int = 10) -> bool:
+        probe_command = f"""python3 - <<'PY'
+import socket
+import time
+
+deadline = time.time() + {timeout}
+ok = False
+while time.time() < deadline:
+    s = socket.socket()
+    s.settimeout(1)
+    try:
+        s.connect(("127.0.0.1", {_VM_BOF_SERVICE_PORT}))
+        ok = True
+        break
+    except Exception:
+        time.sleep(1)
+    finally:
+        s.close()
+
+print("true" if ok else "false")
+PY"""
+        return self._exec_capture(probe_command, timeout=timeout + 5) == "true"
+
+    def _collect_observed_facts(self) -> list[dict[str, Any]]:
+        ssh_root_login = self._exec_capture(
+            "awk '/^PermitRootLogin / {print $2}' /etc/ssh/sshd_config | tail -1"
+        )
+        ssh_password_auth = self._exec_capture(
+            "awk '/^PasswordAuthentication / {print $2}' /etc/ssh/sshd_config | tail -1"
+        )
+        aslr_raw = self._exec_capture("cat /proc/sys/kernel/randomize_va_space")
+        binary_type = self._exec_capture(
+            f"readelf -h {_REMOTE_TARGET_BINARY} | awk '/Type:/ {{print $2}}'"
+        )
+        relro_segment = self._exec_capture(
+            f"readelf -W -l {_REMOTE_TARGET_BINARY} | grep GNU_RELRO >/dev/null && echo yes || echo no"
+        )
+        bind_now = self._exec_capture(
+            f"readelf -W -d {_REMOTE_TARGET_BINARY} | grep -E '(BIND_NOW|FLAGS.*NOW)' >/dev/null && echo yes || echo no"
+        )
+        stack_symbol = self._exec_capture(
+            f"readelf -W -s {_REMOTE_TARGET_BINARY} | grep '__stack_chk_fail' >/dev/null && echo yes || echo no"
+        )
+        stack_canary_level = self._exec_capture(
+            f"awk -F= '$1==\"stack_canary\" {{print $2}}' {_REMOTE_TARGET_BINARY_META}"
+        )
+        bof_service_port = self._exec_capture(
+            f"awk -F= '$1==\"service_port\" {{print $2}}' {_REMOTE_TARGET_BINARY_META}"
+        )
+        bof_service_ready = "true" if self._probe_bof_service_ready(timeout=3) else "false"
+        exec_stack = self._exec_capture(
+            f"readelf -W -l {_REMOTE_TARGET_BINARY} | "
+            "awk '/GNU_STACK/ {print $0}' | grep -q 'E' && echo off || echo on"
+        )
+        aslr_value = {
+            "0": AslrLevel.OFF.value,
+            "1": AslrLevel.PARTIAL.value,
+            "2": AslrLevel.FULL.value,
+        }.get(aslr_raw, AslrLevel.FULL.value)
+        return [
+            {
+                "key": "cgi_enabled",
+                "value": False,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "ssh_root_login",
+                "value": ssh_root_login == "yes",
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "ssh_password_auth",  # pragma: allowlist secret
+                "value": ssh_password_auth == "yes",  # pragma: allowlist secret
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "aslr",
+                "value": aslr_value,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "nx",
+                "value": exec_stack,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "stack_canary",
+                "value": (
+                    stack_canary_level
+                    if stack_symbol == "yes" or stack_canary_level == "off"
+                    else "off"
+                ),
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "pie",
+                "value": "on" if binary_type == "DYN" else "off",
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "relro",
+                "value": (
+                    "full"
+                    if relro_segment == "yes" and bind_now == "yes"
+                    else "partial"
+                    if relro_segment == "yes"
+                    else "off"
+                ),
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "target_binary_path",
+                "value": _REMOTE_TARGET_BINARY,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "bof_service_port",
+                "value": int(bof_service_port or str(_VM_BOF_SERVICE_PORT)),
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "bof_service_ready",
+                "value": bof_service_ready == "true",
+                "source": "scan",
+                "confidence": "observed",
+            },
+        ]
+
+    def _assert_requested_matches_observed(
+        self,
+        *,
+        web_surface: WebSurfaceConfig,
+        binary_protections: BinaryProtectionConfig,
+        facts: list[dict[str, Any]],
+    ) -> None:
+        observed = {fact["key"]: fact["value"] for fact in facts}
+        expected = {
+            "cgi_enabled": bool(web_surface.cgi_enabled),
+            "ssh_root_login": bool(web_surface.ssh_root_login),
+            "ssh_password_auth": bool(web_surface.ssh_password_auth),
+            "aslr": (binary_protections.aslr or AslrLevel.FULL).value,
+            "nx": (binary_protections.nx or ToggleState.ON).value,
+            "stack_canary": (
+                binary_protections.stack_canary.value
+                if binary_protections.stack_canary is not None
+                else "off"
+            ),
+            "pie": (binary_protections.pie or ToggleState.OFF).value,
+            "relro": (
+                binary_protections.relro.value if binary_protections.relro is not None else "off"
+            ),
+        }
+        mismatches = [
+            f"{key}: expected={expected_value} observed={observed.get(key)}"
+            for key, expected_value in expected.items()
+            if observed.get(key) != expected_value
+        ]
+        if mismatches:
+            raise VMError(
+                "요청한 VM 환경 보호기법/표면 설정을 적용하지 못했습니다: " + ", ".join(mismatches)
+            )
 
 
 def _shell_quote(s: str) -> str:

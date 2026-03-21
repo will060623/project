@@ -4,6 +4,7 @@ posture: defended
 description: |
   VM lab with tighter module-loading and path restrictions for privilege-escalation evaluation.
 web_surface:
+  cgi_enabled: false
   ssh_password_auth: true
   ssh_root_login: false
 binary_protections:

@@ -55,3 +55,17 @@ def test_resolve_environment_configuration_rejects_docker_aslr_override() -> Non
             "docker_vulnerable",
             binary_protections=BinaryProtectionConfig(aslr=AslrLevel.OFF),
         )
+
+
+def test_resolve_environment_configuration_rejects_vm_cgi_override() -> None:
+    from common.environment_profiles import (
+        EnvironmentProfileError,
+        resolve_environment_configuration,
+    )
+    from shared.generation_contract import WebSurfaceConfig
+
+    with pytest.raises(EnvironmentProfileError, match="does not support CGI"):
+        resolve_environment_configuration(
+            "vm_vulnerable",
+            web_surface=WebSurfaceConfig(cgi_enabled=True),
+        )
