@@ -21,7 +21,10 @@ pytestmark = pytest.mark.timeout(0)
 @pytest.fixture
 def client():
     """FastAPI TestClient를 생성한다."""
-    with patch("orchestrator.execution_orchestrator.DockerExecutor"):
+    with (
+        patch("orchestrator.execution_orchestrator.DockerExecutor"),
+        patch("orchestrator.execution_orchestrator.VMExecutor"),
+    ):
         from fastapi.testclient import TestClient
 
         from api.server import app
@@ -407,7 +410,14 @@ class TestEnvironmentEndpoints:
                     "status": "running",
                     "profile": "docker_defended",
                     "facts": [{"key": "cgi_enabled", "value": False}],
-                }
+                },
+                {
+                    "id": "vm-default",
+                    "type": "vm",
+                    "status": "stopped",
+                    "profile": "vm_vulnerable",
+                    "facts": [{"key": "aslr", "value": "off"}],
+                },
             ]
         }
 
@@ -420,6 +430,7 @@ class TestEnvironmentEndpoints:
         assert data["environments"][0]["id"] == "docker-default"
         assert data["environments"][0]["profile"] == "docker_defended"
         assert data["environments"][0]["facts"][0]["key"] == "cgi_enabled"
+        assert data["environments"][1]["id"] == "vm-default"
 
     def test_teardown_unknown_env(self, client) -> None:
         response = client.delete("/api/environments/unknown-env")
@@ -434,6 +445,8 @@ class TestEnvironmentEndpoints:
                 {
                     "id": "docker-default",
                     "profile": "docker_defended",
+                    "target_id": "bof_privesc_demo",
+                    "target": {"id": "bof_privesc_demo", "type": "host_privilege_escalation"},
                     "web_surface": {
                         "cgi_enabled": False,
                         "ssh_root_login": False,
@@ -468,12 +481,128 @@ class TestEnvironmentEndpoints:
 
         assert response.status_code == 200
         assert response.json()["profile"] == "docker_defended"
+        assert response.json()["target_id"] == "bof_privesc_demo"
         assert response.json()["facts"][0]["key"] == "relro"
         mock_setup.assert_called_once_with(
             "docker_defended",
             WebSurfaceConfig(),
             BinaryProtectionConfig(),
+            None,
         )
+
+    def test_setup_environment_returns_matching_vm_summary_entry(self, client) -> None:
+        from api.server import orchestrator
+        from shared.generation_contract import BinaryProtectionConfig, WebSurfaceConfig
+
+        summary = {
+            "environments": [
+                {
+                    "id": "docker-default",
+                    "type": "docker",
+                    "profile": "docker_vulnerable",
+                    "target_id": "bof_privesc_demo",
+                    "web_surface": {"cgi_enabled": True},
+                    "binary_protections": {"requested": {}, "observed": {"aslr": "full"}},
+                    "facts": [{"key": "aslr", "value": "full"}],
+                },
+                {
+                    "id": "vm-default",
+                    "type": "vm",
+                    "profile": "vm_defended",
+                    "target_id": "bof_privesc_demo",
+                    "web_surface": {
+                        "cgi_enabled": False,
+                        "ssh_root_login": False,
+                        "ssh_password_auth": True,
+                    },
+                    "binary_protections": {
+                        "requested": {
+                            "aslr": "full",
+                            "nx": "on",
+                            "stack_canary": "strong",
+                            "pie": "on",
+                            "relro": "full",
+                        },
+                        "observed": {
+                            "aslr": "full",
+                            "nx": "on",
+                            "stack_canary": "strong",
+                            "pie": "on",
+                            "relro": "full",
+                        },
+                    },
+                    "facts": [{"key": "aslr", "value": "full"}],
+                },
+            ]
+        }
+
+        with (
+            patch.object(orchestrator, "setup_environment") as mock_setup,
+            patch.object(orchestrator, "get_environment_summary", return_value=summary),
+        ):
+            response = client.post("/api/environments/setup", json={"profile": "vm_defended"})
+
+        assert response.status_code == 200
+        assert response.json()["profile"] == "vm_defended"
+        assert response.json()["facts"][0]["key"] == "aslr"
+        assert "VM 환경" in response.json()["message"]
+        mock_setup.assert_called_once_with(
+            "vm_defended",
+            WebSurfaceConfig(),
+            BinaryProtectionConfig(),
+            None,
+        )
+
+    def test_setup_environment_accepts_target_id(self, client) -> None:
+        from api.server import orchestrator
+        from shared.generation_contract import BinaryProtectionConfig, WebSurfaceConfig
+
+        summary = {
+            "environments": [
+                {
+                    "id": "docker-default",
+                    "type": "docker",
+                    "profile": "docker_vulnerable",
+                    "target_id": "juice_shop_admin",
+                    "target": {
+                        "id": "juice_shop_admin",
+                        "type": "web_privilege_escalation",
+                        "base_url": "http://sim-juice-shop:3000",
+                    },
+                    "web_surface": {},
+                    "binary_protections": {"requested": {}, "observed": {}},
+                    "facts": [{"key": "target_id", "value": "juice_shop_admin"}],
+                }
+            ]
+        }
+
+        with (
+            patch.object(orchestrator, "setup_environment") as mock_setup,
+            patch.object(orchestrator, "get_environment_summary", return_value=summary),
+        ):
+            response = client.post(
+                "/api/environments/setup", json={"target_id": "juice_shop_admin"}
+            )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["target_id"] == "juice_shop_admin"
+        assert body["target"]["base_url"] == "http://sim-juice-shop:3000"
+        mock_setup.assert_called_once_with(
+            None,
+            WebSurfaceConfig(),
+            BinaryProtectionConfig(),
+            "juice_shop_admin",
+        )
+
+    def test_setup_environment_returns_422_for_invalid_vm_cgi_override(self, client) -> None:
+        response = client.post(
+            "/api/environments/setup",
+            json={"profile": "vm_vulnerable", "web_surface": {"cgi_enabled": True}},
+        )
+
+        assert response.status_code == 422
+        assert "VM runtime does not support CGI overrides" in response.text
 
 
 class TestPlaybookFileEndpoints:

@@ -12,6 +12,7 @@ import json
 import logging
 import random
 import re
+import shlex
 import time
 from pathlib import Path
 from typing import Any
@@ -262,6 +263,19 @@ def _fact_map(generation_context: GenerationContext | None) -> dict[str, Any]:
     return result
 
 
+def _target_id(generation_context: GenerationContext | None) -> str:
+    if generation_context is None:
+        return ""
+    return str(generation_context.target_id or "").strip().lower()
+
+
+def _is_juice_shop_admin_target(generation_context: GenerationContext | None) -> bool:
+    if _target_id(generation_context) == "juice_shop_admin":
+        return True
+    facts = _fact_map(generation_context)
+    return str(facts.get("target_id") or "").strip().lower() == "juice_shop_admin"
+
+
 def _requested_binary_protections(generation_context: GenerationContext | None) -> dict[str, str]:
     if generation_context is None:
         return {}
@@ -326,6 +340,16 @@ def _derived_validation_targets(generation_context: GenerationContext | None) ->
 
     derived: list[str] = []
     facts = _fact_map(generation_context)
+    if _is_juice_shop_admin_target(generation_context):
+        base_url = str(facts.get("target_base_url") or "http://sim-juice-shop:3000").strip()
+        login_endpoint = str(facts.get("juice_shop_login_endpoint") or "/rest/user/login").strip()
+        derived.append(f"validate the Juice Shop base URL responds at {base_url}")
+        derived.append(f"validate the login API is reachable at {login_endpoint}")
+        derived.append(
+            "confirm an administrator session can be distinguished from a normal user session before claiming success"
+        )
+        return derived
+
     if _has_bof_target(generation_context):
         target_path = str(
             facts.get("target_binary_path") or "/opt/attack-sim/targets/bin/bof_privesc"
@@ -374,6 +398,15 @@ def _strategy_guidance(generation_context: GenerationContext | None) -> list[str
         return []
     guidance: list[str] = []
     facts = _fact_map(generation_context)
+    if _is_juice_shop_admin_target(generation_context):
+        guidance.extend(
+            [
+                "Treat this target as a web privilege-escalation exercise focused on administrator access, not root shell access.",
+                "Prefer deterministic HTTP/API steps that validate reachability, login behavior, and elevated session claims.",
+                "Do not claim success until administrator identity is verified from the acquired session or token.",
+            ]
+        )
+        return guidance
     if _has_bof_target(generation_context):
         if _direct_bof_privesc_viable(generation_context):
             guidance.append(
@@ -393,6 +426,14 @@ def _strategy_guidance(generation_context: GenerationContext | None) -> list[str
 def _selection_bias_terms(generation_context: GenerationContext | None) -> list[str]:
     if generation_context is None:
         return []
+    if _is_juice_shop_admin_target(generation_context):
+        return [
+            "juice shop",
+            "admin access",
+            "login admin",
+            "broken access control",
+            "sql injection login",
+        ]
     if _has_bof_target(generation_context) and _direct_bof_privesc_viable(generation_context):
         return [
             "buffer overflow",
@@ -433,6 +474,7 @@ def _format_generation_context(
         if generation_context.environment_profile is not None
         else "unspecified"
     )
+    target_id = generation_context.target_id or "default"
     facts = generation_context.environment_facts
     must_validate = _effective_must_validate(generation_context)
     sub_goals = (
@@ -458,6 +500,7 @@ def _format_generation_context(
     return "\n".join(
         [
             f"Campaign Theme: {generation_context.campaign_theme}",
+            f"Target ID: {target_id}",
             f"Target Environment: {target_env}",
             f"Primary Goal: {generation_context.attack_goal.primary_goal.value}",
             f"Sub Goals: {sub_goals}",
@@ -755,6 +798,173 @@ def _compile_real_bof_privesc_scenario(
         "scenario_name": scenario_dict.get("scenario_name") or "BOF Privilege Escalation Scenario",
         "description": scenario_dict.get("description")
         or "Observed weak binary protections enabled a direct BOF privilege-escalation path.",
+        "steps": steps,
+    }
+
+
+def _compile_juice_shop_admin_scenario(
+    scenario_dict: dict[str, Any],
+    *,
+    generation_context: GenerationContext | None,
+) -> dict[str, Any]:
+    if not _is_juice_shop_admin_target(generation_context):
+        return scenario_dict
+
+    facts = _fact_map(generation_context)
+    base_url = str(facts.get("target_base_url") or "http://sim-juice-shop:3000").strip()
+    login_endpoint = str(facts.get("juice_shop_login_endpoint") or "/rest/user/login").strip()
+    admin_verify_api_path = str(
+        facts.get("juice_shop_admin_verify_api_path") or "/rest/user/authentication-details/"
+    ).strip()
+    admin_ui_path = str(facts.get("juice_shop_admin_ui_path") or "/#/administration").strip()
+    admin_ui_title = str(facts.get("juice_shop_admin_ui_title") or "Administration").strip()
+    admin_ui_section = str(facts.get("juice_shop_admin_ui_section") or "Registered Users").strip()
+
+    def _params(
+        command: str, expected_output: str, objective: str, expected_signal: str, fallback: str
+    ) -> dict[str, Any]:
+        return {
+            "command": command,
+            "target": "attacker",
+            "expected_output": expected_output,
+            "execution_mode": "docker",
+            "objective": objective,
+            "expected_signal": expected_signal,
+            "fallback": fallback,
+            "impact_scope": "web_admin_access",
+        }
+
+    step1_cmd = (
+        f"curl -fsS {base_url}/ | grep -Ei 'juice shop|owasp' >/dev/null && "
+        "echo JUICE_SHOP_REACHABLE"
+    )
+    step2_cmd = "python3 /attack/scripts/juice_shop_admin_flow.py " f"probe --base-url {base_url}"
+    step3_cmd = (
+        "python3 /attack/scripts/juice_shop_admin_flow.py " f"login-admin --base-url {base_url}"
+    )
+    step4_cmd = (
+        "python3 /attack/scripts/juice_shop_admin_flow.py "
+        f"verify-admin --base-url {base_url} --api-path {shlex.quote(admin_verify_api_path)}"
+    )
+    step5_cmd = (
+        "python3 /attack/scripts/juice_shop_admin_flow.py "
+        f"verify-admin-ui --base-url {base_url} "
+        f"--ui-path {shlex.quote(admin_ui_path)} "
+        f"--ui-title {shlex.quote(admin_ui_title)} "
+        f"--ui-section {shlex.quote(admin_ui_section)}"
+    )
+
+    steps = [
+        {
+            "step": 1,
+            "tactic": "Discovery",
+            "technique": "T1595 - Active Scanning",
+            "description": (
+                "Verify that the Juice Shop target is reachable before touching the authentication surface. "
+                "This keeps the path deterministic and prevents false privilege-escalation claims on an unavailable target."
+            ),
+            **_params(
+                step1_cmd,
+                "JUICE_SHOP_REACHABLE",
+                "Confirm the web target is reachable.",
+                "The Juice Shop landing page responds and the reachability marker is emitted.",
+                "If the target does not respond, stop and re-run environment setup.",
+            ),
+        },
+        {
+            "step": 2,
+            "tactic": "Discovery",
+            "technique": "T1190 - Exploit Public-Facing Application",
+            "description": (
+                "Probe the Juice Shop login API with a benign request to confirm the authentication surface is alive. "
+                "This validates the exact endpoint that the later admin-login step will target."
+            ),
+            **_params(
+                step2_cmd,
+                "LOGIN_ENDPOINT_REACHABLE",
+                "Validate the login API surface is reachable.",
+                f"The login API at {login_endpoint} responds with a deterministic probe marker.",
+                "If the login API is unavailable, stop and inspect the target container instead of continuing.",
+            ),
+        },
+        {
+            "step": 3,
+            "tactic": "Privilege Escalation",
+            "technique": "T1190 - Exploit Public-Facing Application",
+            "description": (
+                "Use the known login-admin injection path to acquire an administrator session token from Juice Shop. "
+                "This is the actual web privilege-escalation step for the first target slice."
+            ),
+            **_params(
+                step3_cmd,
+                "ADMIN_LOGIN_SUCCESS",
+                "Obtain an administrator session from the Juice Shop login flow.",
+                "The login response yields a token whose identity resolves to the admin account.",
+                "If the login payload fails, stop and preserve the response for follow-on tuning instead of brute forcing.",
+            ),
+        },
+        {
+            "step": 4,
+            "tactic": "Privilege Escalation",
+            "technique": "T1078 - Valid Accounts",
+            "description": (
+                "Use the acquired administrator token to call a backend API that only the administration flow depends on. "
+                "This moves the success criterion from token possession to administrator-only server-side access."
+            ),
+            **_params(
+                step4_cmd,
+                "ADMIN_API_ACCESS_VERIFIED",
+                "Verify that the elevated web session can access an administrator-only backend API.",
+                (
+                    "The verification step successfully calls the administration backend path "
+                    f"{admin_verify_api_path} with the administrator session."
+                ),
+                "If the backend verification fails, treat the privilege-escalation attempt as unsuccessful.",
+            ),
+        },
+        {
+            "step": 5,
+            "tactic": "Privilege Escalation",
+            "technique": "T1078 - Valid Accounts",
+            "description": (
+                "Render the actual administration UI with the previously acquired administrator session. "
+                "The final done line is the Administration page loading with its expected operator-facing sections."
+            ),
+            **_params(
+                step5_cmd,
+                "ADMIN_UI_ACCESS_VERIFIED",
+                "Verify that the administrator session can render the administration UI.",
+                (
+                    f"The browser renders {admin_ui_title} and the supporting section "
+                    f"{admin_ui_section} at {admin_ui_path}."
+                ),
+                "If the UI does not render, keep the run failed even if the backend API check succeeded.",
+            ),
+        },
+    ]
+
+    for step in steps:
+        step["parameters"] = {
+            key: value
+            for key, value in step.items()
+            if key
+            in {
+                "command",
+                "target",
+                "expected_output",
+                "execution_mode",
+                "objective",
+                "expected_signal",
+                "fallback",
+                "impact_scope",
+            }
+        }
+
+    return {
+        **scenario_dict,
+        "scenario_name": scenario_dict.get("scenario_name") or "Juice Shop Admin Access Scenario",
+        "description": scenario_dict.get("description")
+        or "Deterministic web privilege-escalation path that validates reachability, probes the login surface, acquires an administrator session, verifies an administrator-only backend API, and renders the administration UI.",
         "steps": steps,
     }
 
@@ -1324,6 +1534,10 @@ def generate_scenario(
                     scenario_dict,
                     generation_profile=generation_profile,
                 )
+            scenario_dict = _compile_juice_shop_admin_scenario(
+                scenario_dict,
+                generation_context=generation_context,
+            )
             scenario_dict = _compile_real_bof_privesc_scenario(
                 scenario_dict,
                 generation_profile=generation_profile,

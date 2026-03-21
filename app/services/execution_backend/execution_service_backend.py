@@ -98,6 +98,7 @@ class ExecutionServiceBackend(ExecutionBackend):
         total_steps = len(step_meta)
         submit_timeout = float(max(int(payload["options"].get("timeout", 300) or 300), 30) + 30)
         environment_profile = self._extract_environment_profile(playbook_ir)
+        target_id = self._extract_target_id(playbook_ir)
         web_surface = self._extract_web_surface(playbook_ir)
         binary_protections = self._extract_binary_protections(playbook_ir)
 
@@ -108,6 +109,7 @@ class ExecutionServiceBackend(ExecutionBackend):
         }
         self._prepare_environment(
             environment_profile,
+            target_id=target_id,
             web_surface=web_surface,
             binary_protections=binary_protections,
         )
@@ -540,6 +542,18 @@ class ExecutionServiceBackend(ExecutionBackend):
             }
         return {}
 
+    def _extract_target_id(self, playbook_ir: dict[str, Any]) -> str | None:
+        candidate = playbook_ir.get("target_id")
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+
+        metadata = playbook_ir.get("metadata")
+        if isinstance(metadata, dict):
+            candidate = metadata.get("target_id")
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return None
+
     def _extract_binary_protections(self, playbook_ir: dict[str, Any]) -> dict[str, Any]:
         metadata = playbook_ir.get("metadata")
         if isinstance(metadata, dict) and isinstance(metadata.get("binary_protections"), dict):
@@ -554,14 +568,17 @@ class ExecutionServiceBackend(ExecutionBackend):
         self,
         environment_profile: str | None,
         *,
+        target_id: str | None = None,
         web_surface: dict[str, Any] | None = None,
         binary_protections: dict[str, Any] | None = None,
     ) -> None:
-        if not environment_profile and not web_surface and not binary_protections:
+        if not environment_profile and not target_id and not web_surface and not binary_protections:
             return
         payload: dict[str, Any] = {}
         if environment_profile:
             payload["profile"] = environment_profile
+        if target_id:
+            payload["target_id"] = target_id
         if web_surface:
             payload["web_surface"] = web_surface
         if binary_protections:

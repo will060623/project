@@ -296,6 +296,39 @@ class TestDockerExecutor:
         }
 
     @patch("docker.from_env")
+    def test_start_environment_retries_after_containerconfig_recreate_bug(
+        self,
+        mock_from_env: MagicMock,
+    ) -> None:
+        from unittest.mock import patch as patch2
+
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        failing = MagicMock(returncode=1, stderr="ERROR: for victim 'ContainerConfig'")
+        cleanup = MagicMock(returncode=0, stderr="")
+        success = MagicMock(returncode=0, stderr="")
+
+        with (
+            patch2.object(
+                executor,
+                "_run_compose",
+                side_effect=[failing, cleanup, success],
+            ) as mock_run_compose,
+            patch2.object(executor, "is_environment_running", return_value=True),
+            patch2.object(executor, "_wait_for_service_readiness"),
+        ):
+            executor.start_environment()
+
+        assert mock_run_compose.call_args_list[0].args[0] == ["up", "-d"]
+        assert mock_run_compose.call_args_list[1].args[0] == ["down", "-v"]
+        assert mock_run_compose.call_args_list[2].args[0] == ["up", "-d"]
+
+    @patch("docker.from_env")
     def test_start_environment_timeout_includes_container_statuses(
         self,
         mock_from_env: MagicMock,
@@ -412,3 +445,64 @@ class TestDockerExecutor:
                     {"key": "relro", "value": "off"},
                 ],
             )
+
+    @patch("docker.from_env")
+    def test_apply_environment_configuration_switches_to_juice_shop_target(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        with (
+            patch.object(executor, "_ensure_juice_shop_target") as mock_ensure,
+            patch.object(
+                executor,
+                "_collect_juice_shop_facts",
+                return_value=[{"key": "target_id", "value": "juice_shop_admin"}],
+            ) as mock_collect,
+        ):
+            facts = executor.apply_environment_configuration(
+                web_surface=WebSurfaceConfig(),
+                binary_protections=BinaryProtectionConfig(),
+                target_id="juice_shop_admin",
+            )
+
+        mock_ensure.assert_called_once()
+        mock_collect.assert_called_once()
+        assert facts[0]["value"] == "juice_shop_admin"
+
+    @patch("docker.from_env")
+    def test_collect_juice_shop_facts_exposes_api_and_ui_markers(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        with patch.object(executor, "_probe_from_attacker", return_value=True):
+            facts = executor._collect_juice_shop_facts(
+                {
+                    "id": "juice_shop_admin",
+                    "target_type": "web_privilege_escalation",
+                    "default_entry_url": "http://sim-juice-shop:3000",
+                    "target_host": "sim-juice-shop",
+                    "login_endpoint": "/rest/user/login",
+                    "admin_verify_api_path": "/rest/user/authentication-details/",
+                    "admin_verify_api_method": "GET",
+                    "admin_ui_path": "/#/administration",
+                    "admin_ui_success_text": "Administration",
+                    "admin_ui_supporting_text": "Registered Users",
+                }
+            )
+
+        by_key = {fact["key"]: fact["value"] for fact in facts}
+        assert by_key["juice_shop_admin_verify_api_path"] == "/rest/user/authentication-details/"
+        assert by_key["juice_shop_admin_ui_title"] == "Administration"
+        assert by_key["juice_shop_admin_ui_section"] == "Registered Users"

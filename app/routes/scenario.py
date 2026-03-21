@@ -38,6 +38,10 @@ class GenerateRequest(BaseModel):
         default=None,
         description="상위 공격 테마. 미지정 시 attack_type을 그대로 사용한다.",
     )
+    target_id: str | None = Field(
+        default=None,
+        description="실행 대상 ID (예: bof_privesc_demo, juice_shop_admin)",
+    )
     target_os: str = Field(default="Linux server (Ubuntu 22.04)")
     num_steps: int = Field(default=7, ge=3, le=15)
     generation_profile: str = Field(default="lab_safe")
@@ -56,6 +60,7 @@ class GenerateRequest(BaseModel):
     def to_generation_context(self) -> GenerationContext:
         return GenerationContext(
             campaign_theme=coerce_campaign_theme(self.attack_type, self.campaign_theme),
+            target_id=self.target_id,
             attack_goal=self.attack_goal,
             environment_profile=self.environment_profile,
             environment_facts=self.environment_facts,
@@ -119,8 +124,9 @@ async def _hydrate_generation_context_with_observed_environment(
     requested_web_surface = generation_context.web_surface.as_dict()
     requested_binary_protections = generation_context.binary_protections.as_dict()
     profile = generation_context.environment_profile
+    target_id = generation_context.target_id
 
-    if profile is None:
+    if profile is None and not target_id:
         if requested_web_surface or requested_binary_protections:
             raise HTTPException(
                 status_code=422,
@@ -128,10 +134,14 @@ async def _hydrate_generation_context_with_observed_environment(
             )
         return generation_context
 
-    if not _is_docker_profile(profile):
+    if profile is not None and not _is_docker_profile(profile) and not target_id:
         return generation_context
 
-    setup_payload: dict[str, Any] = {"profile": profile.value}
+    setup_payload: dict[str, Any] = {}
+    if profile is not None:
+        setup_payload["profile"] = profile.value
+    if target_id:
+        setup_payload["target_id"] = target_id
     if requested_web_surface:
         setup_payload["web_surface"] = requested_web_surface
     if requested_binary_protections:
@@ -196,6 +206,8 @@ def _build_generation_metadata(
         "must_validate": list(generation_context.must_validate),
         "optimization_target": generation_context.optimization_target.value,
     }
+    if generation_context.target_id is not None:
+        metadata["target_id"] = generation_context.target_id
     if generation_context.environment_profile is not None:
         metadata["environment_profile"] = generation_context.environment_profile.value
     return metadata
@@ -284,6 +296,7 @@ def _extract_generation_metadata(result: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "campaign_theme": metadata.get("campaign_theme"),
+        "target_id": metadata.get("target_id"),
         "generation_profile": metadata.get("generation_profile"),
         "target_os": metadata.get("target_os"),
         "attack_goal": attack_goal,
@@ -348,6 +361,7 @@ async def generate(req: GenerateRequest):
         "scenario_name": scenario_json.get("scenario_name"),
         "description": scenario_json.get("description"),
         "campaign_theme": generation_context.campaign_theme,
+        "target_id": generation_context.target_id,
         "attack_goal": generation_context.attack_goal.model_dump(mode="json"),
         "environment_profile": (
             generation_context.environment_profile.value

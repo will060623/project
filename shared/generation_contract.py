@@ -160,6 +160,7 @@ class GenerationContext(BaseModel):
     """Extended generation context shared between Core and App."""
 
     campaign_theme: str = Field(..., min_length=1, max_length=300)
+    target_id: str | None = Field(default=None, min_length=1, max_length=120)
     attack_goal: AttackGoal = Field(default_factory=AttackGoal)
     environment_profile: EnvironmentProfile | None = Field(default=None)
     environment_facts: list[EnvironmentFact] = Field(default_factory=list)
@@ -171,6 +172,9 @@ class GenerationContext(BaseModel):
     @model_validator(mode="after")
     def _normalize(self) -> GenerationContext:
         self.campaign_theme = self.campaign_theme.strip()
+        if self.target_id is not None:
+            normalized_target = str(self.target_id).strip()
+            self.target_id = normalized_target or None
         cleaned: list[str] = []
         seen: set[str] = set()
         for item in self.must_validate:

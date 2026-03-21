@@ -243,3 +243,117 @@ def test_generate_route_uses_observed_hardened_facts_for_blocked_bof_path(
     metadata = scenario_json["generation_context"]
     assert metadata["binary_protections"]["stack_canary"] == "strong"
     assert metadata["web_surface"]["cgi_enabled"] is False
+
+
+def test_generate_route_uses_juice_shop_target_for_admin_access_path(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr("llm.generator.ScenarioGenerator._check_ollama", lambda self: None)
+    monkeypatch.setattr(
+        "llm.generator.ScenarioGenerator.generate_scenario",
+        lambda self, **_kwargs: _stub_scenario(),
+    )
+    monkeypatch.setattr("routes.scenario.run_pipeline", _fake_pipeline)
+    monkeypatch.setattr(
+        "routes.scenario.db.save_scenario",
+        lambda scenario_json, _dsl, playbook_ir: captured.update(
+            {"scenario_json": scenario_json, "playbook_ir": playbook_ir}
+        )
+        or "scn-juice-1",
+    )
+    monkeypatch.setattr(
+        "routes.scenario._request_execution_service_json",
+        lambda method, path, *, json_body=None: {
+            "profile": "docker_vulnerable",
+            "target_id": "juice_shop_admin",
+            "target": {
+                "id": "juice_shop_admin",
+                "type": "web_privilege_escalation",
+                "base_url": "http://sim-juice-shop:3000",
+            },
+            "web_surface": {},
+            "binary_protections": {
+                "requested": {},
+                "observed": {},
+            },
+            "facts": [
+                {
+                    "key": "target_id",
+                    "value": "juice_shop_admin",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+                {
+                    "key": "target_type",
+                    "value": "web_privilege_escalation",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+                {
+                    "key": "target_base_url",
+                    "value": "http://sim-juice-shop:3000",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+                {
+                    "key": "juice_shop_login_endpoint",
+                    "value": "/rest/user/login",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+                {
+                    "key": "juice_shop_admin_ui_path",
+                    "value": "/#/administration",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+                {
+                    "key": "juice_shop_admin_verify_api_path",
+                    "value": "/rest/user/authentication-details/",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+                {
+                    "key": "juice_shop_admin_ui_title",
+                    "value": "Administration",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+                {
+                    "key": "juice_shop_admin_ui_section",
+                    "value": "Registered Users",
+                    "source": "scan",
+                    "confidence": "observed",
+                },
+            ],
+        },
+    )
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/generate",
+        json={
+            "attack_type": "web admin access",
+            "campaign_theme": "obtain admin access on Juice Shop",
+            "target_id": "juice_shop_admin",
+            "num_steps": 5,
+            "backend": "ollama",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scenario_id"] == "scn-juice-1"
+    assert body["target_id"] == "juice_shop_admin"
+    assert len(body["steps"]) == 5
+    assert body["steps"][0]["technique"].startswith("T1595")
+    assert "juice_shop_admin_flow.py login-admin" in body["steps"][2]["parameters"]["command"]
+    assert "verify-admin --base-url" in body["steps"][3]["parameters"]["command"]
+    assert body["steps"][3]["parameters"]["expected_output"] == "ADMIN_API_ACCESS_VERIFIED"
+    assert "verify-admin-ui --base-url" in body["steps"][4]["parameters"]["command"]
+    assert body["steps"][4]["parameters"]["expected_output"] == "ADMIN_UI_ACCESS_VERIFIED"
+
+    scenario_json = captured["scenario_json"]
+    assert isinstance(scenario_json, dict)
+    metadata = scenario_json["generation_context"]
+    assert metadata["target_id"] == "juice_shop_admin"

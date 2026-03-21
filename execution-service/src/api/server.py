@@ -35,8 +35,9 @@ from pydantic import BaseModel, Field
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from common.environment_profiles import EnvironmentProfileError
 from orchestrator.execution_orchestrator import ExecutionOrchestrator
-from shared.exceptions import DockerError, SimulatorException
+from shared.exceptions import DockerError, SimulatorException, VMError
 from shared.generation_contract import BinaryProtectionConfig, WebSurfaceConfig
 from shared.models import ExecuteRequest, ExecutionOptions, ExecutionResult, ExecutionStatus
 
@@ -122,6 +123,10 @@ class EnvironmentSetupRequest(BaseModel):
     profile: str | None = Field(
         default=None,
         description="환경 프로파일 이름 (예: docker_vulnerable, docker_defended)",
+    )
+    target_id: str | None = Field(
+        default=None,
+        description="실행 대상 ID (예: bof_privesc_demo, juice_shop_admin)",
     )
     web_surface: WebSurfaceConfig = Field(default_factory=WebSurfaceConfig)
     binary_protections: BinaryProtectionConfig = Field(default_factory=BinaryProtectionConfig)
@@ -344,10 +349,11 @@ async def list_environments() -> dict:
 
 @app.post("/api/environments/setup")
 async def setup_environment(request: EnvironmentSetupRequest | None = None) -> dict:
-    """Docker 실행 환경을 생성/시작한다 (오케스트레이터 경유)."""
+    """Docker/VM 실행 환경을 생성/시작한다 (오케스트레이터 경유)."""
     try:
         loop = asyncio.get_running_loop()
         profile = request.profile if request is not None else None
+        target_id = request.target_id if request is not None else None
         web_surface = request.web_surface if request is not None else WebSurfaceConfig()
         binary_protections = (
             request.binary_protections if request is not None else BinaryProtectionConfig()
@@ -358,13 +364,27 @@ async def setup_environment(request: EnvironmentSetupRequest | None = None) -> d
             profile,
             web_surface,
             binary_protections,
+            target_id,
         )
         summary = await loop.run_in_executor(None, orchestrator.get_environment_summary)
-        current = summary.get("environments", [{}])[0]
+        selected_profile = profile or "docker_vulnerable"
+        selected_runtime = "vm" if str(selected_profile).startswith("vm_") else "docker"
+        environments = summary.get("environments", [])
+        current = next(
+            (
+                env
+                for env in environments
+                if env.get("type") == selected_runtime
+                or (selected_runtime == "docker" and env.get("type") in (None, ""))
+            ),
+            environments[0] if environments else {},
+        )
         return {
             "status": "started",
-            "message": "Docker 환경이 시작되었습니다.",
+            "message": f"{selected_runtime.upper()} 환경이 시작되었습니다.",
             "profile": current.get("profile"),
+            "target_id": current.get("target_id"),
+            "target": current.get("target"),
             "web_surface": current.get("web_surface"),
             "binary_protections": current.get("binary_protections"),
             "facts": current.get("facts"),
@@ -374,6 +394,11 @@ async def setup_environment(request: EnvironmentSetupRequest | None = None) -> d
         raise HTTPException(
             status_code=503, detail="Docker 환경 시작 중 오류가 발생했습니다."
         ) from e
+    except EnvironmentProfileError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except VMError as e:
+        logger.error("vm_setup_error", error=str(e))
+        raise HTTPException(status_code=503, detail="VM 환경 시작 중 오류가 발생했습니다.") from e
     except Exception as e:
         logger.error("environment_setup_error", error=str(e))
         raise HTTPException(status_code=500, detail="환경 생성 중 내부 오류가 발생했습니다.") from e
@@ -382,12 +407,13 @@ async def setup_environment(request: EnvironmentSetupRequest | None = None) -> d
 @app.delete("/api/environments/{env_id}")
 async def teardown_environment(env_id: str) -> dict:
     """환경을 삭제/정리한다 (오케스트레이터 경유)."""
-    if env_id != "docker-default":
+    if env_id not in {"docker-default", "vm-default"}:
         raise HTTPException(status_code=404, detail=f"환경을 찾을 수 없음: {env_id}")
     try:
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, orchestrator.teardown_environment)
-        return {"status": "stopped", "message": "Docker 환경이 정리되었습니다."}
+        await loop.run_in_executor(None, orchestrator.teardown_environment, env_id)
+        runtime = "VM" if env_id == "vm-default" else "Docker"
+        return {"status": "stopped", "message": f"{runtime} 환경이 정리되었습니다."}
     except DockerError as e:
         # 활성 실행 메시지만 사용자에게 전달, 그 외는 일반 오류
         detail = str(e) if "활성 실행" in str(e) else "환경 정리 중 Docker 오류가 발생했습니다."

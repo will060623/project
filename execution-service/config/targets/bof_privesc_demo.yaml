@@ -1,0 +1,14 @@
+id: bof_privesc_demo
+runtime: docker
+target_type: host_privilege_escalation
+source_type: built_in
+description: Root-owned BOF demo service for host privilege-escalation testing
+display_name: BOF PrivEsc Demo
+supported_goals:
+  - privilege_escalation
+container_name: sim-victim
+default_entry_url: null
+facts:
+  target_kind: bof_privesc_demo
+  target_binary_path: /opt/attack-sim/targets/bin/bof_privesc
+  bof_service_port: 31337

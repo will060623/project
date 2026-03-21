@@ -14,6 +14,7 @@ import docker as docker_module  # type: ignore[import-untyped]
 import structlog
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from common.target_catalog import resolve_target_configuration
 from shared.exceptions import DockerError
 from shared.generation_contract import (
     AslrLevel,
@@ -30,6 +31,7 @@ docker = cast(Any, docker_module)
 # docker-compose에서 생성하는 컨테이너/네트워크 이름
 ATTACKER_CONTAINER = "sim-attacker"
 VICTIM_CONTAINER = "sim-victim"
+JUICE_CONTAINER = "sim-juice-shop"
 COMPOSE_DIR = str(Path(__file__).resolve().parents[2] / "docker")
 _DOCKER_CLIENT_TIMEOUT = 300  # Docker API 타임아웃 (초)
 _MAX_OUTPUT_BYTES = 1_048_576  # 출력 최대 크기 (1MB)
@@ -84,13 +86,32 @@ class DockerExecutor:
             compose_dir=COMPOSE_DIR,
             profile=profile,
         )
+        extra_env = {"ATTACK_SIM_ENV_PROFILE": profile}
         result = self._run_compose(
             ["up", "-d"],
             timeout=120,
-            extra_env={"ATTACK_SIM_ENV_PROFILE": profile},
+            extra_env=extra_env,
         )
         if result.returncode != 0:
-            raise DockerError(f"docker compose up 실패: {result.stderr}")
+            stderr = str(getattr(result, "stderr", "") or "")
+            if "ContainerConfig" in stderr:
+                logger.warning(
+                    "docker_compose_recreate_bug_detected",
+                    profile=profile,
+                )
+                cleanup = self._run_compose(["down", "-v"], timeout=60)
+                if cleanup.returncode != 0:
+                    raise DockerError(
+                        "docker compose up 실패 후 정리도 실패: "
+                        f"up={stderr} cleanup={cleanup.stderr}"
+                    )
+                result = self._run_compose(
+                    ["up", "-d"],
+                    timeout=120,
+                    extra_env=extra_env,
+                )
+            if result.returncode != 0:
+                raise DockerError(f"docker compose up 실패: {result.stderr}")
 
         # 첫 기동/이미지 pull이 느린 서버를 고려해 running 상태를 충분히 기다린다.
         deadline = time.monotonic() + _CONTAINER_START_TIMEOUT
@@ -107,6 +128,7 @@ class DockerExecutor:
     def stop_environment(self) -> None:
         """docker-compose down -v로 환경을 정리."""
         logger.info("docker_environment_stopping", compose_dir=COMPOSE_DIR)
+        self._remove_container_if_exists(JUICE_CONTAINER)
         result = self._run_compose(["down", "-v"], timeout=60)
         if result.returncode != 0:
             logger.warning("docker_compose_down_failed", stderr=result.stderr)
@@ -117,8 +139,21 @@ class DockerExecutor:
         *,
         web_surface: WebSurfaceConfig,
         binary_protections: BinaryProtectionConfig,
+        target_id: str = "bof_privesc_demo",
     ) -> list[dict[str, Any]]:
         """Apply requested Docker configuration and return observed facts."""
+        target_spec = resolve_target_configuration(target_id, runtime="docker")
+        if target_spec["id"] == "juice_shop_admin":
+            if web_surface.model_dump(exclude_none=True) or binary_protections.model_dump(
+                exclude_none=True
+            ):
+                raise DockerError(
+                    "juice_shop_admin target does not support web_surface or binary_protections overrides"
+                )
+            self._ensure_juice_shop_target(target_spec)
+            return self._collect_juice_shop_facts(target_spec)
+
+        self._remove_container_if_exists(JUICE_CONTAINER)
         victim = self._client.containers.get(VICTIM_CONTAINER)
         self._exec_checked(
             victim,
@@ -330,7 +365,7 @@ class DockerExecutor:
     def _container_statuses(self) -> dict[str, str]:
         """attacker/victim 컨테이너 상태를 요약한다."""
         statuses: dict[str, str] = {}
-        for name in (ATTACKER_CONTAINER, VICTIM_CONTAINER):
+        for name in (ATTACKER_CONTAINER, VICTIM_CONTAINER, JUICE_CONTAINER):
             try:
                 statuses[name] = str(self._client.containers.get(name).status)
             except docker.errors.NotFound:
@@ -549,3 +584,155 @@ class DockerExecutor:
             return bool(getattr(result, "exit_code", 1) == 0)
         except Exception:
             return False
+
+    def _remove_container_if_exists(self, name: str) -> None:
+        try:
+            container = self._client.containers.get(name)
+        except docker.errors.NotFound:
+            return
+        try:
+            container.remove(force=True)
+        except Exception as exc:  # pragma: no cover - diagnostic fallback
+            logger.warning(
+                "docker_remove_optional_container_failed", container=name, error=str(exc)
+            )
+
+    def _attacker_network_name(self) -> str:
+        attacker = self._client.containers.get(ATTACKER_CONTAINER)
+        networks = (
+            attacker.attrs.get("NetworkSettings", {}).get("Networks", {}) if attacker.attrs else {}
+        )
+        if not networks:
+            raise DockerError("attacker 컨테이너 네트워크 정보를 찾을 수 없음")
+        return str(next(iter(networks.keys())))
+
+    def _ensure_juice_shop_target(self, target_spec: dict[str, Any]) -> None:
+        image_name = str(target_spec["source_ref"])
+        image_tag = str(target_spec["version"])
+        container_name = str(target_spec["container_name"])
+
+        try:
+            existing = self._client.containers.get(container_name)
+            labels = existing.labels or {}
+            if (
+                existing.status == "running"
+                and labels.get("attack-sim.target_id") == target_spec["id"]
+                and labels.get("attack-sim.version") == image_tag
+                and self._probe_from_attacker(
+                    f"curl -fsS {target_spec['default_entry_url']} >/dev/null"
+                )
+            ):
+                return
+            existing.remove(force=True)
+        except docker.errors.NotFound:
+            pass
+
+        logger.info(
+            "docker_target_pull_start",
+            target_id=target_spec["id"],
+            image=image_name,
+            version=image_tag,
+        )
+        self._client.images.pull(image_name, tag=image_tag)
+
+        network_name = self._attacker_network_name()
+        self._client.containers.run(
+            f"{image_name}:{image_tag}",
+            name=container_name,
+            hostname=str(target_spec.get("container_hostname") or container_name),
+            detach=True,
+            network=network_name,
+            labels={
+                "attack-sim.target_id": str(target_spec["id"]),
+                "attack-sim.version": image_tag,
+            },
+        )
+
+        deadline = time.monotonic() + _SERVICE_READY_TIMEOUT
+        ready_command = f"curl -fsS {target_spec['default_entry_url']} >/dev/null"
+        while time.monotonic() < deadline:
+            if self._probe_from_attacker(ready_command):
+                logger.info("docker_target_ready", target_id=target_spec["id"])
+                return
+            time.sleep(_SERVICE_READY_POLL_INTERVAL)
+        raise DockerError(f"Juice Shop target readiness timeout: {container_name}")
+
+    def _collect_juice_shop_facts(self, target_spec: dict[str, Any]) -> list[dict[str, Any]]:
+        target_url = str(target_spec["default_entry_url"])
+        login_endpoint = str(target_spec["login_endpoint"])
+        admin_verify_api_path = str(target_spec["admin_verify_api_path"])
+        admin_verify_api_method = str(target_spec["admin_verify_api_method"])
+        admin_ui_path = str(target_spec["admin_ui_path"])
+        admin_ui_title = str(target_spec["admin_ui_success_text"])
+        admin_ui_section = str(target_spec["admin_ui_supporting_text"])
+        if not self._probe_from_attacker(f"curl -fsS {target_url} >/dev/null"):
+            raise DockerError("Juice Shop 대상이 응답하지 않습니다.")
+        facts: list[dict[str, Any]] = [
+            {
+                "key": "target_id",
+                "value": target_spec["id"],
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "target_type",
+                "value": target_spec["target_type"],
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "target_base_url",
+                "value": target_url,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "target_host",
+                "value": target_spec["target_host"],
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "juice_shop_login_endpoint",
+                "value": login_endpoint,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "juice_shop_admin_verify_api_path",
+                "value": admin_verify_api_path,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "juice_shop_admin_verify_api_method",
+                "value": admin_verify_api_method,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "juice_shop_admin_ui_path",
+                "value": admin_ui_path,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "juice_shop_admin_ui_title",
+                "value": admin_ui_title,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "juice_shop_admin_ui_section",
+                "value": admin_ui_section,
+                "source": "scan",
+                "confidence": "observed",
+            },
+            {
+                "key": "admin_login_vector",
+                "value": "sqli_login_admin",
+                "source": "scan",
+                "confidence": "observed",
+            },
+        ]
+        return facts
