@@ -32,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     procps \
     # 추가 도구 (playbook 실행용)
     curl \
+    openssl \
     zip \
     rsync \
     net-tools \

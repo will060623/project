@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
 APP_ROOT = Path(__file__).resolve().parents[1]
@@ -50,6 +51,7 @@ def test_list_executions_dashboard_shape(monkeypatch) -> None:
             1,
         ),
     )
+    monkeypatch.setattr("routes.execution._list_remote_executions", lambda **_kwargs: ([], 0))
     client = TestClient(app)
     resp = client.get("/api/executions?offset=0&limit=20")
     body = resp.json()
@@ -61,11 +63,56 @@ def test_list_executions_dashboard_shape(monkeypatch) -> None:
     assert body["items"][0]["step_count"] == 2
 
 
+def test_list_executions_merges_remote_execution_service_runs(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "routes.execution.db.list_runs_page",
+        lambda **_kwargs: (
+            [
+                {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "scenario_name": "local-demo",
+                    "status": "completed",
+                    "started_at": None,
+                    "finished_at": None,
+                    "step_count": 2,
+                }
+            ],
+            1,
+        ),
+    )
+    monkeypatch.setattr(
+        "routes.execution._list_remote_executions",
+        lambda **_kwargs: (
+            [
+                {
+                    "exec_id": "7a25e6d5",
+                    "scenario": "E2E Smoke - Lab Recon",
+                    "status": "success",
+                    "started_at": "2026-03-21T14:00:00+00:00",
+                    "finished_at": "2026-03-21T14:00:02+00:00",
+                    "step_count": 3,
+                }
+            ],
+            1,
+        ),
+    )
+
+    client = TestClient(app)
+    resp = client.get("/api/executions?offset=0&limit=20")
+    body = resp.json()
+    assert resp.status_code == 200
+    exec_ids = [item["exec_id"] for item in body["items"]]
+    assert "11111111-1111-4111-8111-111111111111" in exec_ids
+    assert "7a25e6d5" in exec_ids
+    assert body["total"] >= 2
+
+
 def test_status_endpoint_maps_run_and_steps(monkeypatch) -> None:
+    run_id = "11111111-1111-4111-8111-111111111111"
     monkeypatch.setattr(
         "routes.execution.db.get_run",
         lambda _run_id: {
-            "id": "run-2",
+            "id": run_id,
             "scenario_id": "scn-2",
             "status": "completed",
             "started_at": None,
@@ -87,27 +134,79 @@ def test_status_endpoint_maps_run_and_steps(monkeypatch) -> None:
     )
 
     client = TestClient(app)
-    resp = client.get("/api/status/run-2")
+    resp = client.get(f"/api/status/{run_id}")
     body = resp.json()
     assert resp.status_code == 200
-    assert body["exec_id"] == "run-2"
+    assert body["exec_id"] == run_id
     assert body["scenario"] == "demo-scn"
     assert body["status"] == "success"
     assert body["steps"][0]["technique"] == "T1005"
     assert body["steps"][0]["status"] == "success"
 
 
-def test_cancel_execution_endpoint(monkeypatch) -> None:
+def test_status_endpoint_falls_back_to_remote_execution_for_short_exec_id(monkeypatch) -> None:
+    monkeypatch.setattr("routes.execution._load_local_run", lambda _exec_id: None)
     monkeypatch.setattr(
-        "routes.execution.db.get_run", lambda _run_id: {"id": "run-3", "status": "running"}
+        "routes.execution._build_remote_status_view",
+        lambda exec_id: {
+            "exec_id": exec_id,
+            "scenario": "remote-smoke",
+            "status": "success",
+            "started_at": None,
+            "finished_at": None,
+            "total_duration_seconds": 1.2,
+            "steps": [
+                {
+                    "technique": "T1049",
+                    "command": "curl -fsS http://10.10.0.3/cgi-bin/cmd.sh?cmd=ss+-ltn",
+                    "status": "success",
+                    "output": "LISTEN",
+                    "error": "",
+                    "executor": "bash",
+                }
+            ],
+        },
+    )
+
+    client = TestClient(app)
+    resp = client.get("/api/status/ee0df4ab")
+    body = resp.json()
+    assert resp.status_code == 200
+    assert body["exec_id"] == "ee0df4ab"
+    assert body["scenario"] == "remote-smoke"
+    assert body["status"] == "success"
+    assert body["steps"][0]["technique"] == "T1049"
+
+
+def test_stream_logs_falls_back_to_remote_execution_for_short_exec_id(monkeypatch) -> None:
+    monkeypatch.setattr("routes.execution._load_local_run", lambda _exec_id: None)
+    monkeypatch.setattr(
+        "routes.execution._proxy_remote_stream",
+        lambda _exec_id: StreamingResponse(
+            iter(["event: status\ndata: running\n\n", "event: done\ndata: success\n\n"]),
+            media_type="text/event-stream",
+        ),
+    )
+
+    client = TestClient(app)
+    resp = client.get("/api/logs/ee0df4ab/stream")
+    assert resp.status_code == 200
+    assert "event: status" in resp.text
+    assert "event: done" in resp.text
+
+
+def test_cancel_execution_endpoint(monkeypatch) -> None:
+    run_id = "22222222-2222-4222-8222-222222222222"
+    monkeypatch.setattr(
+        "routes.execution.db.get_run", lambda _run_id: {"id": run_id, "status": "running"}
     )
     monkeypatch.setattr("routes.execution.db.cancel_run", lambda _run_id: True)
 
     client = TestClient(app)
-    resp = client.delete("/api/executions/run-3")
+    resp = client.delete(f"/api/executions/{run_id}")
     body = resp.json()
     assert resp.status_code == 200
-    assert body["exec_id"] == "run-3"
+    assert body["exec_id"] == run_id
     assert body["status"] == "cancelled"
 
 

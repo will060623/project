@@ -7,11 +7,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from typing import Any
 
 import db
+import requests
+from config import EXECUTION_SERVICE_URL
 from converter.pipeline import run_pipeline
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -21,6 +24,11 @@ from services.execution_backend import ExecutionBackendError, get_execution_back
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["execution"])
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+)
+_REMOTE_CONNECT_TIMEOUT = 5.0
+_REMOTE_TIMEOUT = 30.0
 
 
 class ExecuteRequest(BaseModel):
@@ -85,6 +93,152 @@ def _build_dashboard_steps(step_results: list[dict[str, Any]]) -> list[dict[str,
             }
         )
     return steps
+
+
+def _is_uuid_like(value: str) -> bool:
+    return bool(_UUID_RE.match(str(value or "").strip()))
+
+
+def _remote_url(path: str) -> str:
+    return f"{EXECUTION_SERVICE_URL.rstrip('/')}{path}"
+
+
+def _load_local_run(exec_id: str) -> dict[str, Any] | None:
+    if not _is_uuid_like(exec_id):
+        return None
+    return db.get_run(exec_id)
+
+
+def _request_remote_json(path: str) -> dict[str, Any]:
+    url = _remote_url(path)
+    try:
+        response = requests.get(url, timeout=(_REMOTE_CONNECT_TIMEOUT, _REMOTE_TIMEOUT))
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"execution-service 연결 실패: {exc}") from exc
+
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail="실행 없음")
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=502,
+            detail=f"execution-service 요청 실패 (status={response.status_code})",
+        )
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502, detail="execution-service JSON 응답 파싱 실패"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(
+            status_code=502, detail="execution-service 응답 형식이 올바르지 않습니다"
+        )
+    return payload
+
+
+def _list_remote_executions(
+    *,
+    status: str | None = None,
+    offset: int = 0,
+    limit: int = 20,
+) -> tuple[list[dict[str, Any]], int]:
+    query = f"?offset={max(offset, 0)}&limit={max(limit, 1)}"
+    normalized_status = str(status or "").strip().lower()
+    if normalized_status:
+        query += f"&status={normalized_status}"
+    payload = _request_remote_json(f"/api/executions{query}")
+
+    raw_items = payload.get("items", [])
+    items: list[dict[str, Any]] = []
+    if isinstance(raw_items, list):
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            items.append(
+                {
+                    "exec_id": str(item.get("exec_id") or ""),
+                    "scenario": item.get("scenario") or "unknown",
+                    "status": _to_external_status(item.get("status")),
+                    "started_at": item.get("started_at"),
+                    "finished_at": item.get("finished_at"),
+                    "step_count": int(item.get("step_count", 0) or 0),
+                }
+            )
+    total = int(payload.get("total", len(items)) or 0)
+    return items, total
+
+
+def _build_remote_status_view(exec_id: str) -> dict[str, Any]:
+    payload = _request_remote_json(f"/api/status/{exec_id}")
+    raw_steps = payload.get("steps", [])
+    steps: list[dict[str, Any]] = []
+    if isinstance(raw_steps, list):
+        for step in raw_steps:
+            if not isinstance(step, dict):
+                continue
+            steps.append(
+                {
+                    "technique": step.get("technique", ""),
+                    "command": step.get("command", ""),
+                    "status": _to_external_status(step.get("status")),
+                    "output": step.get("output", ""),
+                    "error": step.get("error", ""),
+                    "executor": step.get("executor", "bash"),
+                }
+            )
+
+    return {
+        "exec_id": str(payload.get("exec_id") or exec_id),
+        "scenario": payload.get("scenario") or "unknown",
+        "status": _to_external_status(payload.get("status")),
+        "started_at": payload.get("started_at"),
+        "finished_at": payload.get("finished_at"),
+        "total_duration_seconds": payload.get("total_duration_seconds", 0.0),
+        "steps": steps,
+    }
+
+
+def _proxy_remote_stream(exec_id: str) -> StreamingResponse:
+    url = _remote_url(f"/api/logs/{exec_id}/stream")
+    try:
+        upstream = requests.get(
+            url,
+            timeout=(_REMOTE_CONNECT_TIMEOUT, None),
+            stream=True,
+        )
+    except requests.RequestException as exc:
+        raise HTTPException(
+            status_code=502, detail=f"execution-service SSE 연결 실패: {exc}"
+        ) from exc
+
+    if upstream.status_code == 404:
+        upstream.close()
+        raise HTTPException(status_code=404, detail="실행 없음")
+    if upstream.status_code >= 400:
+        upstream.close()
+        raise HTTPException(
+            status_code=502,
+            detail=f"execution-service SSE 연결 실패 (status={upstream.status_code})",
+        )
+
+    def generate():
+        try:
+            for line in upstream.iter_lines(decode_unicode=True):
+                if line is None:
+                    continue
+                yield f"{line}\n"
+        finally:
+            upstream.close()
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 def _playbook_id_from_filename(filename: str) -> int:
@@ -265,7 +419,7 @@ async def stream_execution(run_id: str):
 @router.get("/execute/{run_id}/result")
 async def get_result(run_id: str):
     """STEP 5: 실행 결과 조회."""
-    result = db.get_run(run_id)
+    result = _load_local_run(run_id)
     if not result:
         raise HTTPException(status_code=404, detail="실행 없음")
     return result
@@ -285,7 +439,7 @@ async def list_executions(
 ):
     """Dashboard 호환 실행 이력 API."""
     rows, total = db.list_runs_page(status=status, offset=offset, limit=limit)
-    items = [
+    local_items = [
         {
             "exec_id": str(row.get("id")),
             "scenario": row.get("scenario_name") or row.get("scenario_id") or "unknown",
@@ -296,21 +450,49 @@ async def list_executions(
         }
         for row in rows
     ]
+
+    remote_items: list[dict[str, Any]] = []
+    remote_total = 0
+    try:
+        remote_items, remote_total = _list_remote_executions(
+            status=status,
+            offset=0,
+            limit=max(offset + limit, limit),
+        )
+    except HTTPException:
+        remote_items = []
+        remote_total = 0
+
+    merged: dict[str, dict[str, Any]] = {str(item["exec_id"]): item for item in remote_items}
+    for item in local_items:
+        merged[str(item["exec_id"])] = item
+
+    def _sort_key(item: dict[str, Any]) -> tuple[str, str]:
+        started_at = str(item.get("started_at") or "")
+        return (started_at, str(item.get("exec_id") or ""))
+
+    merged_items = sorted(merged.values(), key=_sort_key, reverse=True)
+    page_items = merged_items[offset : offset + limit]
+    combined_total = max(total, len(local_items)) + max(
+        0,
+        remote_total
+        - sum(1 for item in remote_items if item["exec_id"] in {i["exec_id"] for i in local_items}),
+    )
     return {
-        "items": items,
-        "total": total,
+        "items": page_items,
+        "total": max(combined_total, len(merged_items)),
         "offset": offset,
         "limit": limit,
-        "has_more": offset + len(items) < total,
+        "has_more": offset + len(page_items) < max(combined_total, len(merged_items)),
     }
 
 
 @router.get("/status/{exec_id}")
 async def get_execution_status(exec_id: str):
     """Dashboard 상세 페이지 호환 API."""
-    run = db.get_run(exec_id)
+    run = _load_local_run(exec_id)
     if not run:
-        raise HTTPException(status_code=404, detail="실행 없음")
+        return _build_remote_status_view(exec_id)
 
     scenario_name = run.get("scenario_id") or "unknown"
     scenario_id = run.get("scenario_id")
@@ -353,13 +535,15 @@ async def get_execution_logs(exec_id: str):
 @router.get("/logs/{exec_id}/stream")
 async def stream_execution_logs(exec_id: str):
     """Dashboard SSE 프록시가 사용하는 호환 스트림 엔드포인트."""
+    if _load_local_run(exec_id) is None:
+        return _proxy_remote_stream(exec_id)
     return await stream_execution(exec_id)
 
 
 @router.delete("/executions/{exec_id}")
 async def cancel_execution(exec_id: str):
     """실행 취소 API."""
-    run = db.get_run(exec_id)
+    run = _load_local_run(exec_id)
     if not run:
         raise HTTPException(status_code=404, detail="실행 없음")
 

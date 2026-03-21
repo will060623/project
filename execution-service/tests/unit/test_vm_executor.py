@@ -71,6 +71,57 @@ class TestVMPool:
         pool = VMPool(vm_dir=tmp_path)
         assert pool.is_golden_image_ready() is False
 
+    def test_is_golden_image_ready_uses_env_override(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """환경변수 override가 있으면 해당 Golden Image를 사용해야 한다."""
+        from vm_executor.vm_pool import VMPool
+
+        override = tmp_path / "shared" / "victim-golden.qcow2"
+        override.parent.mkdir(parents=True)
+        override.write_bytes(b"QCOW2_HEADER")
+        monkeypatch.setenv("ATTACK_SIM_VM_GOLDEN_IMAGE", str(override))
+
+        pool = VMPool(vm_dir=tmp_path / "local")
+        assert pool.golden_image == override.resolve()
+        assert pool.is_golden_image_ready() is True
+
+    def test_is_golden_image_ready_reuses_other_worktree_image(self, tmp_path: Path) -> None:
+        """현재 worktree에 이미지가 없어도 다른 worktree의 Golden Image를 재사용할 수 있어야 한다."""
+        from vm_executor.vm_pool import VMPool
+
+        current_repo = tmp_path / "current-repo"
+        current_vm_dir = current_repo / "execution-service" / "vm"
+        current_vm_dir.mkdir(parents=True)
+
+        shared_repo = tmp_path / "shared-repo"
+        shared_golden = shared_repo / "execution-service" / "vm" / "victim-golden.qcow2"
+        shared_golden.parent.mkdir(parents=True)
+        shared_golden.write_bytes(b"QCOW2_HEADER")
+
+        worktree_list = "\n".join(
+            [
+                f"worktree {current_repo}",
+                "HEAD 1111111111111111111111111111111111111111",
+                "branch refs/heads/sync",
+                f"worktree {shared_repo}",
+                "HEAD 2222222222222222222222222222222222222222",
+                "branch refs/heads/develop",
+            ]
+        )
+
+        with patch("vm_executor.vm_pool.subprocess.run") as mock_run:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout=worktree_list,
+                stderr="",
+            )
+            pool = VMPool(vm_dir=current_vm_dir)
+
+        assert pool.golden_image == shared_golden
+        assert pool.is_golden_image_ready() is True
+
     def test_create_overlay_success(self, tmp_path: Path) -> None:
         """Golden Image 존재 시 overlay 생성 성공."""
         from vm_executor.vm_pool import VMPool

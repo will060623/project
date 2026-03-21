@@ -182,6 +182,14 @@ vm-live-safe: ## VS Code/WSL 안전 모드로 VM live validation 실행
 juice-shop-live-safe: ## Juice Shop 관리자 API+UI live validation 실행
 	cd execution-service && $(PYTHON) scripts/run_juice_shop_live_validation.py
 
+.PHONY: ransomware-live-safe
+ransomware-live-safe: ## Demo 3 랜섬웨어 live validation 실행
+	cd execution-service && $(PYTHON) scripts/run_ransomware_live_validation.py $(if $(DASHBOARD_BASE),--dashboard-base $(DASHBOARD_BASE),)
+
+.PHONY: phase5-gate
+phase5-gate: ## Phase 5 공식 게이트 실행 (E2E + Core + Juice Shop + VM + Ransomware)
+	$(PYTHON) scripts/run_phase5_gate.py
+
 .PHONY: run-core
 run-core: ## Core Service 실행 (포트 5000)
 	cd core-service && CORE_APP_API_BASE=http://127.0.0.1:8000 $(PYTHON) -m flask --app src.api.server:app run --host 0.0.0.0 --port 5000
