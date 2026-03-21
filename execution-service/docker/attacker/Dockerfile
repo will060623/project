@@ -50,10 +50,17 @@ RUN pip3 install --no-cache-dir \
     requests \
     paramiko \
     scapy \
-    impacket
+    impacket \
+    playwright
+
+RUN python3 -m playwright install --with-deps chromium
 
 # 작업 디렉토리
 WORKDIR /attack
+
+# 자동화 헬퍼 스크립트
+COPY scripts/ /attack/scripts/
+RUN chmod +x /attack/scripts/*.py
 
 # 엔트리포인트
 COPY entrypoint.sh /entrypoint.sh

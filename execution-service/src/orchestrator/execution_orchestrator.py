@@ -13,6 +13,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import cast
 
 import structlog
 import yaml  # type: ignore[import-untyped]
@@ -20,11 +21,27 @@ import yaml  # type: ignore[import-untyped]
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from common.config import DEFAULT_VARIABLES
+from common.environment_profiles import (
+    DEFAULT_DOCKER_PROFILE,
+    DEFAULT_VM_PROFILE,
+    default_binary_protections,
+    default_web_surface,
+    environment_facts_from_profile,
+    load_environment_profile,
+    resolve_environment_configuration,
+)
 from common.safety_guard import CommandVerdict, SafetyGuard
+from common.target_catalog import (
+    DEFAULT_DOCKER_TARGET_ID,
+    resolve_target_configuration,
+    target_facts_from_spec,
+    validate_target_request,
+)
 from common.template_resolver import build_variable_context, resolve_command
 from docker_executor.docker_executor import DockerExecutor
 from orchestrator.selector import select_execution_mode
 from shared.exceptions import DockerError
+from shared.generation_contract import BinaryProtectionConfig, WebSurfaceConfig
 from shared.models import (
     ExecuteRequest,
     ExecutionMode,
@@ -62,6 +79,16 @@ class ExecutionOrchestrator:
         self._vm_step_lock = threading.RLock()
         self._active_executions = 0
         self._active_vm_executions = 0
+        self._docker_environment_profile = DEFAULT_DOCKER_PROFILE.value
+        self._docker_target_id = DEFAULT_DOCKER_TARGET_ID
+        self._docker_web_surface = default_web_surface(DEFAULT_DOCKER_PROFILE.value)
+        self._docker_binary_protections = default_binary_protections(DEFAULT_DOCKER_PROFILE.value)
+        self._docker_observed_facts = environment_facts_from_profile(DEFAULT_DOCKER_PROFILE.value)
+        self._docker_observed_facts.extend(target_facts_from_spec(DEFAULT_DOCKER_TARGET_ID))
+        self._vm_environment_profile = DEFAULT_VM_PROFILE.value
+        self._vm_web_surface = default_web_surface(DEFAULT_VM_PROFILE.value)
+        self._vm_binary_protections = default_binary_protections(DEFAULT_VM_PROFILE.value)
+        self._vm_observed_facts = environment_facts_from_profile(DEFAULT_VM_PROFILE.value)
         self._cancelled: set[str] = set()
 
     @property
@@ -154,13 +181,17 @@ class ExecutionOrchestrator:
                 del self._executions[eid]
                 self._cancelled.discard(eid)
 
-    def _acquire_docker_env(self) -> None:
+    def _acquire_docker_env(self, profile: str | None = None) -> None:
         """Docker 환경을 사용하기 전에 호출. 필요 시 시작하고 레퍼런스를 증가시킨다."""
         with self._env_lock:
+            requested_profile = resolve_environment_configuration(
+                profile or self._docker_environment_profile
+            )["profile"]
             self._active_executions += 1
             try:
                 if not self.docker_executor.is_environment_running():
-                    self.docker_executor.start_environment()
+                    self.docker_executor.start_environment(requested_profile)
+                self._docker_environment_profile = requested_profile
             except Exception:
                 self._active_executions -= 1
                 raise
@@ -198,19 +229,246 @@ class ExecutionOrchestrator:
                 except Exception as e:
                     logger.warning("vm_cleanup_failed", error=str(e))
 
-    def setup_environment(self) -> None:
-        """외부 요청으로 Docker 환경을 시작한다.
+    def get_environment_summary(self) -> dict:
+        """현재 Docker/VM 환경 profile과 fact snapshot을 반환한다."""
+        try:
+            running = self.docker_executor.is_environment_running()
+        except Exception as exc:
+            logger.warning("environment_status_check_failed", error=str(exc))
+            running = False
+
+        try:
+            vm_running = self.vm_executor.is_environment_running()
+        except Exception as exc:
+            logger.warning("vm_environment_status_check_failed", error=str(exc))
+            vm_running = False
+
+        profile_name = resolve_environment_configuration(self._docker_environment_profile)[
+            "profile"
+        ]
+        profile = load_environment_profile(profile_name)
+        facts = list(self._docker_observed_facts)
+        vm_profile_name = resolve_environment_configuration(self._vm_environment_profile)["profile"]
+        vm_profile = load_environment_profile(vm_profile_name)
+        vm_facts = list(self._vm_observed_facts)
+
+        return {
+            "environments": [
+                {
+                    "id": "docker-default",
+                    "type": "docker",
+                    "status": "running" if running else "stopped",
+                    "profile": profile_name,
+                    "target_id": self._docker_target_id,
+                    "posture": profile.get("posture"),
+                    "description": profile.get("description"),
+                    "containers": [
+                        "sim-attacker",
+                        "sim-victim",
+                        *(
+                            ["sim-juice-shop"]
+                            if self._docker_target_id == "juice_shop_admin"
+                            else []
+                        ),
+                    ],
+                    "network": "attack-net",
+                    "web_surface": self._docker_web_surface.model_dump(
+                        mode="json", exclude_none=True
+                    ),
+                    "binary_protections": {
+                        "requested": self._docker_binary_protections.model_dump(
+                            mode="json", exclude_none=True
+                        ),
+                        "observed": {
+                            fact["key"]: fact["value"]
+                            for fact in facts
+                            if fact["key"] in {"aslr", "nx", "stack_canary", "pie", "relro"}
+                        },
+                    },
+                    "facts": facts,
+                    "target": {
+                        "id": self._docker_target_id,
+                        "type": next(
+                            (fact["value"] for fact in facts if fact.get("key") == "target_type"),
+                            None,
+                        ),
+                        "base_url": next(
+                            (
+                                fact["value"]
+                                for fact in facts
+                                if fact.get("key") == "target_base_url"
+                            ),
+                            None,
+                        ),
+                    },
+                    "allowed_impact_scope": profile.get("allowed_impact_scope", []),
+                    "restricted_paths": profile.get("restricted_paths", []),
+                },
+                {
+                    "id": "vm-default",
+                    "type": "vm",
+                    "status": "running" if vm_running else "stopped",
+                    "profile": vm_profile_name,
+                    "posture": vm_profile.get("posture"),
+                    "description": vm_profile.get("description"),
+                    "ssh_port": getattr(self.vm_executor, "_ssh_port", 2222),
+                    "web_surface": self._vm_web_surface.model_dump(mode="json", exclude_none=True),
+                    "binary_protections": {
+                        "requested": self._vm_binary_protections.model_dump(
+                            mode="json", exclude_none=True
+                        ),
+                        "observed": {
+                            fact["key"]: fact["value"]
+                            for fact in vm_facts
+                            if fact["key"] in {"aslr", "nx", "stack_canary", "pie", "relro"}
+                        },
+                    },
+                    "facts": vm_facts,
+                    "allowed_impact_scope": vm_profile.get("allowed_impact_scope", []),
+                    "restricted_paths": vm_profile.get("restricted_paths", []),
+                },
+            ],
+        }
+
+    def setup_environment(
+        self,
+        profile: str | None = None,
+        web_surface: WebSurfaceConfig | None = None,
+        binary_protections: BinaryProtectionConfig | None = None,
+        target_id: str | None = None,
+    ) -> None:
+        """외부 요청으로 Docker/VM 환경을 시작한다.
 
         레퍼런스 카운팅에 참여하여 cleanup=True 실행이 환경을 파괴하지 않도록 한다.
         teardown_environment()로 명시적으로 해제해야 한다.
         """
-        self._acquire_docker_env()
+        runtime_hint = "vm" if str(profile or "").startswith("vm_") else "docker"
 
-    def teardown_environment(self) -> None:
-        """외부 요청으로 Docker 환경을 정리한다.
+        if runtime_hint == "vm":
+            resolved = resolve_environment_configuration(
+                profile or DEFAULT_VM_PROFILE.value,
+                web_surface=web_surface,
+                binary_protections=binary_protections,
+            )
+            runtime = cast(str, resolved["runtime"])
+            requested_profile = cast(str, resolved["profile"])
+        else:
+            resolved_target = resolve_target_configuration(target_id, runtime="docker")
+            requested_target_id = cast(str, resolved_target["id"])
+
+            if requested_target_id == DEFAULT_DOCKER_TARGET_ID:
+                resolved = resolve_environment_configuration(
+                    profile or DEFAULT_DOCKER_PROFILE.value,
+                    web_surface=web_surface,
+                    binary_protections=binary_protections,
+                )
+                runtime = cast(str, resolved["runtime"])
+                requested_profile = cast(str, resolved["profile"])
+            else:
+                requested_profile = cast(
+                    str,
+                    resolve_environment_configuration(profile or DEFAULT_DOCKER_PROFILE.value)[
+                        "profile"
+                    ],
+                )
+                profile_data = load_environment_profile(requested_profile)
+                resolved = {
+                    "profile": requested_profile,
+                    "runtime": "docker",
+                    "posture": profile_data.get("posture"),
+                    "description": profile_data.get("description"),
+                    "web_surface": web_surface or WebSurfaceConfig(),
+                    "binary_protections": binary_protections or BinaryProtectionConfig(),
+                }
+                validate_target_request(
+                    resolved_target,
+                    web_surface=cast(WebSurfaceConfig, resolved["web_surface"]),
+                    binary_protections=cast(BinaryProtectionConfig, resolved["binary_protections"]),
+                )
+                runtime = "docker"
+
+        if runtime == "docker":
+            resolved_target = resolve_target_configuration(target_id, runtime="docker")
+            requested_target_id = cast(str, resolved_target["id"])
+        else:
+            requested_target_id = self._docker_target_id
+
+        if runtime == "docker":
+            with self._env_lock:
+                running = self.docker_executor.is_environment_running()
+                if running and (
+                    self._docker_environment_profile != requested_profile
+                    or self._docker_target_id != requested_target_id
+                ):
+                    if self._active_executions > 0:
+                        raise DockerError(
+                            "활성 실행 또는 setup 참조가 있어 profile/target을 변경할 수 없습니다."
+                        )
+                    self.docker_executor.stop_environment()
+                self._docker_environment_profile = requested_profile
+                self._docker_target_id = requested_target_id
+            self._acquire_docker_env(requested_profile)
+            observed = self.docker_executor.apply_environment_configuration(
+                web_surface=cast(WebSurfaceConfig, resolved["web_surface"]),
+                binary_protections=cast(BinaryProtectionConfig, resolved["binary_protections"]),
+                target_id=requested_target_id,
+            )
+            with self._env_lock:
+                self._docker_web_surface = cast(WebSurfaceConfig, resolved["web_surface"])
+                self._docker_binary_protections = cast(
+                    BinaryProtectionConfig, resolved["binary_protections"]
+                )
+                self._docker_observed_facts = observed
+            return
+
+        with self._vm_env_lock:
+            running = self.vm_executor.is_environment_running()
+            if running and self._vm_environment_profile != requested_profile:
+                if self._active_vm_executions > 0:
+                    raise DockerError(
+                        "활성 VM 실행 또는 setup 참조가 있어 profile을 변경할 수 없습니다."
+                    )
+                self.vm_executor.stop_environment()
+                running = False
+            self._vm_environment_profile = requested_profile
+            setup_exec_id = (
+                self.vm_executor._exec_id
+                if running and self.vm_executor._exec_id
+                else f"vm-setup-{str(uuid.uuid4())[:8]}"
+            )
+        self._acquire_vm_env(setup_exec_id)
+        observed = self.vm_executor.apply_environment_configuration(
+            web_surface=cast(WebSurfaceConfig, resolved["web_surface"]),
+            binary_protections=cast(BinaryProtectionConfig, resolved["binary_protections"]),
+        )
+        with self._vm_env_lock:
+            self._vm_web_surface = cast(WebSurfaceConfig, resolved["web_surface"])
+            self._vm_binary_protections = cast(
+                BinaryProtectionConfig, resolved["binary_protections"]
+            )
+            self._vm_observed_facts = observed
+
+    def teardown_environment(self, env_id: str = "docker-default") -> None:
+        """외부 요청으로 Docker/VM 환경을 정리한다.
 
         활성 실행이 있으면 DockerError를 발생시킨다 (수동 setup의 참조 1건 제외).
         """
+        if env_id == "vm-default":
+            with self._vm_env_lock:
+                if self._active_vm_executions > 1:
+                    raise DockerError(
+                        f"활성 VM 실행 {self._active_vm_executions - 1}건이 있어 환경을 삭제할 수 없습니다."
+                    )
+                prev_count = self._active_vm_executions
+                self._active_vm_executions = max(0, self._active_vm_executions - 1)
+                try:
+                    self.vm_executor.stop_environment()
+                except Exception:
+                    if prev_count > 0:
+                        self._active_vm_executions += 1
+                    raise
+            return
+
         with self._env_lock:
             if self._active_executions > 1:
                 raise DockerError(

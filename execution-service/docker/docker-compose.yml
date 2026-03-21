@@ -80,6 +80,8 @@ services:
     networks:
       attack-net:
         ipv4_address: 10.10.0.3
+    environment:
+      ATTACK_SIM_ENV_PROFILE: ${ATTACK_SIM_ENV_PROFILE:-docker_vulnerable}
     deploy:
       resources:
         limits:

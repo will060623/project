@@ -7,6 +7,7 @@ Golden Image를 backing file로 사용하여 매 실행마다
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ _GOLDEN_IMAGE_NAME = "victim-golden.qcow2"
 _OVERLAY_DIR_NAME = "overlays"
 _SEED_ISO_NAME = "seed.iso"
 _USER_DATA_NAME = "user-data.yaml"
+_GOLDEN_IMAGE_ENV = "ATTACK_SIM_VM_GOLDEN_IMAGE"
 _EXEC_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}\Z")
 
 
@@ -36,10 +38,62 @@ class VMPool:
 
     def __init__(self, vm_dir: Path | None = None) -> None:
         self._vm_dir = vm_dir or _VM_DIR
-        self._golden_image = self._vm_dir / _GOLDEN_IMAGE_NAME
         self._overlay_dir = self._vm_dir / _OVERLAY_DIR_NAME
         self._seed_iso = self._vm_dir / _SEED_ISO_NAME
         self._user_data = self._vm_dir / _USER_DATA_NAME
+        self._golden_image = self._resolve_golden_image()
+
+    def _resolve_golden_image(self) -> Path:
+        override = os.environ.get(_GOLDEN_IMAGE_ENV)
+        if override:
+            return Path(override).expanduser().resolve()
+
+        local_golden = self._vm_dir / _GOLDEN_IMAGE_NAME
+        if local_golden.is_file():
+            return local_golden
+
+        shared_golden = self._discover_shared_golden_image()
+        if shared_golden is not None:
+            logger.info(
+                "vm_shared_golden_image_reused",
+                local=str(local_golden),
+                shared=str(shared_golden),
+            )
+            return shared_golden
+
+        return local_golden
+
+    def _discover_shared_golden_image(self) -> Path | None:
+        repo_root = self._vm_dir.parents[1]
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(repo_root), "worktree", "list", "--porcelain"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return None
+
+        if result.returncode != 0:
+            return None
+
+        current_root = repo_root.resolve()
+        for line in result.stdout.splitlines():
+            if not line.startswith("worktree "):
+                continue
+            worktree_root = Path(line.removeprefix("worktree ").strip()).expanduser()
+            try:
+                resolved_root = worktree_root.resolve()
+            except OSError:
+                continue
+            if resolved_root == current_root:
+                continue
+            candidate = resolved_root / "execution-service" / "vm" / _GOLDEN_IMAGE_NAME
+            if candidate.is_file():
+                return candidate
+        return None
 
     @property
     def vm_dir(self) -> Path:

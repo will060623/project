@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import paramiko
 import pytest
 
 # 프로젝트 경로 설정
@@ -20,6 +21,14 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 
 from shared.exceptions import VMBootTimeout, VMError, VMSnapshotError  # noqa: E402
+from shared.generation_contract import (  # noqa: E402
+    AslrLevel,
+    BinaryProtectionConfig,
+    RelroLevel,
+    StackCanaryLevel,
+    ToggleState,
+    WebSurfaceConfig,
+)
 from shared.models import ExecutionMode, ExecutionStatus, StepResult, TestStep  # noqa: E402
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -61,6 +70,57 @@ class TestVMPool:
 
         pool = VMPool(vm_dir=tmp_path)
         assert pool.is_golden_image_ready() is False
+
+    def test_is_golden_image_ready_uses_env_override(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """환경변수 override가 있으면 해당 Golden Image를 사용해야 한다."""
+        from vm_executor.vm_pool import VMPool
+
+        override = tmp_path / "shared" / "victim-golden.qcow2"
+        override.parent.mkdir(parents=True)
+        override.write_bytes(b"QCOW2_HEADER")
+        monkeypatch.setenv("ATTACK_SIM_VM_GOLDEN_IMAGE", str(override))
+
+        pool = VMPool(vm_dir=tmp_path / "local")
+        assert pool.golden_image == override.resolve()
+        assert pool.is_golden_image_ready() is True
+
+    def test_is_golden_image_ready_reuses_other_worktree_image(self, tmp_path: Path) -> None:
+        """현재 worktree에 이미지가 없어도 다른 worktree의 Golden Image를 재사용할 수 있어야 한다."""
+        from vm_executor.vm_pool import VMPool
+
+        current_repo = tmp_path / "current-repo"
+        current_vm_dir = current_repo / "execution-service" / "vm"
+        current_vm_dir.mkdir(parents=True)
+
+        shared_repo = tmp_path / "shared-repo"
+        shared_golden = shared_repo / "execution-service" / "vm" / "victim-golden.qcow2"
+        shared_golden.parent.mkdir(parents=True)
+        shared_golden.write_bytes(b"QCOW2_HEADER")
+
+        worktree_list = "\n".join(
+            [
+                f"worktree {current_repo}",
+                "HEAD 1111111111111111111111111111111111111111",
+                "branch refs/heads/sync",
+                f"worktree {shared_repo}",
+                "HEAD 2222222222222222222222222222222222222222",
+                "branch refs/heads/develop",
+            ]
+        )
+
+        with patch("vm_executor.vm_pool.subprocess.run") as mock_run:
+            mock_run.return_value = subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout=worktree_list,
+                stderr="",
+            )
+            pool = VMPool(vm_dir=current_vm_dir)
+
+        assert pool.golden_image == shared_golden
+        assert pool.is_golden_image_ready() is True
 
     def test_create_overlay_success(self, tmp_path: Path) -> None:
         """Golden Image 존재 시 overlay 생성 성공."""
@@ -391,6 +451,14 @@ class TestVMExecutor:
         assert ports[1] == 22023
         assert len(ports) >= 2
 
+    def test_qemu_machine_arg_respects_safe_accel_override(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from vm_executor.vm_executor import VMExecutor
+
+        monkeypatch.setenv("ATTACK_SIM_VM_ACCEL", "tcg")
+        assert VMExecutor._qemu_machine_arg() == "q35,accel=tcg"
+
     def test_is_port_forward_conflict_detection(self) -> None:
         """QEMU hostfwd 충돌 문자열을 정확히 감지해야 한다."""
         from vm_executor.vm_executor import VMExecutor
@@ -399,7 +467,7 @@ class TestVMExecutor:
             "Could not set up host forwarding rule 'tcp::2222-:22': Address already in use"
         )
         assert VMExecutor._is_port_forward_conflict("failed to find an available port")
-        assert not VMExecutor._is_port_forward_conflict(
+        assert VMExecutor._is_port_forward_conflict(
             "Could not set up host forwarding rule 'tcp::2222-:22'"
         )
         assert not VMExecutor._is_port_forward_conflict(
@@ -553,6 +621,26 @@ class TestVMExecutor:
         mock_ssh.side_effect = Exception("Connection refused")
 
         assert executor.is_environment_running() is False
+
+    @patch("vm_executor.vm_executor.paramiko.SSHClient")
+    def test_create_ssh_client_retries_on_transient_banner_error(
+        self, mock_ssh_client: MagicMock
+    ) -> None:
+        from vm_executor.vm_executor import VMExecutor
+
+        client1 = MagicMock()
+        client2 = MagicMock()
+        mock_ssh_client.side_effect = [client1, client2]
+        client1.connect.side_effect = paramiko.SSHException("Error reading SSH protocol banner")
+        client2.connect.return_value = None
+
+        executor = VMExecutor()
+        client = executor._create_ssh_client(timeout=5)
+
+        assert client is client2
+        assert client1.connect.call_count == 1
+        assert client2.connect.call_count == 1
+        client1.close.assert_called_once()
 
     @patch("vm_executor.vm_executor.VMExecutor._exec_with_timeout")
     def test_execute_step_success(self, mock_exec: MagicMock) -> None:
@@ -723,6 +811,101 @@ class TestVMExecutor:
 
         assert result == (0, "module loaded\n", "")
         mock_stdout.channel.recv_exit_status.assert_called_once_with()
+
+    @patch("vm_executor.vm_executor.VMPool")
+    def test_apply_environment_configuration_runs_install_configure_and_observe(
+        self, MockPool: MagicMock
+    ) -> None:
+        from vm_executor.vm_executor import VMExecutor
+
+        executor = VMExecutor(vm_pool=MockPool.return_value)
+        executor._qemu_process = MagicMock()
+        executor._qemu_process.poll.return_value = None
+
+        with (
+            patch.object(executor, "_install_attack_sim_assets") as mock_install,
+            patch.object(executor, "_configure_vm_web_surface") as mock_web,
+            patch.object(executor, "_configure_vm_binary_protections") as mock_binary,
+            patch.object(executor, "_start_bof_service") as mock_start,
+            patch.object(
+                executor,
+                "_collect_observed_facts",
+                return_value=[
+                    {"key": "cgi_enabled", "value": False},
+                    {"key": "ssh_root_login", "value": False},
+                    {"key": "ssh_password_auth", "value": True},
+                    {"key": "aslr", "value": "off"},
+                    {"key": "nx", "value": "off"},
+                    {"key": "stack_canary", "value": "off"},
+                    {"key": "pie", "value": "off"},
+                    {"key": "relro", "value": "off"},
+                ],
+            ) as mock_observe,
+        ):
+            facts = executor.apply_environment_configuration(
+                web_surface=WebSurfaceConfig(
+                    cgi_enabled=False,
+                    ssh_root_login=False,
+                    ssh_password_auth=True,
+                ),
+                binary_protections=BinaryProtectionConfig(
+                    aslr=AslrLevel.OFF,
+                    nx=ToggleState.OFF,
+                    stack_canary=StackCanaryLevel.OFF,
+                    pie=ToggleState.OFF,
+                    relro=RelroLevel.OFF,
+                ),
+            )
+
+        assert facts[-1]["key"] == "relro"
+        mock_install.assert_called_once()
+        mock_web.assert_called_once()
+        mock_binary.assert_called_once()
+        mock_start.assert_called_once()
+        mock_observe.assert_called_once()
+
+    @patch("vm_executor.vm_executor.VMPool")
+    def test_start_bof_service_uses_detached_python_launcher(self, MockPool: MagicMock) -> None:
+        from vm_executor.vm_executor import VMExecutor
+
+        executor = VMExecutor(vm_pool=MockPool.return_value)
+        with (
+            patch.object(executor, "_exec_checked") as mock_exec_checked,
+            patch.object(executor, "_probe_bof_service_ready", return_value=True) as mock_probe,
+        ):
+            executor._start_bof_service()
+
+        start_command = mock_exec_checked.call_args[0][0]
+        assert "/opt/attack-sim/scripts/launch_bof_service.py" in start_command
+        assert "/opt/attack-sim/scripts/bof_privesc_service.py" in start_command
+        mock_probe.assert_called_once_with(timeout=15)
+
+    @patch("vm_executor.vm_executor.VMPool")
+    def test_assert_requested_matches_observed_raises_on_vm_mismatch(
+        self, MockPool: MagicMock
+    ) -> None:
+        from vm_executor.vm_executor import VMExecutor
+
+        executor = VMExecutor(vm_pool=MockPool.return_value)
+        with pytest.raises(VMError, match="expected=off observed=full"):
+            executor._assert_requested_matches_observed(
+                web_surface=WebSurfaceConfig(
+                    cgi_enabled=False,
+                    ssh_root_login=False,
+                    ssh_password_auth=True,
+                ),
+                binary_protections=BinaryProtectionConfig(aslr=AslrLevel.OFF),
+                facts=[
+                    {"key": "cgi_enabled", "value": False},
+                    {"key": "ssh_root_login", "value": False},
+                    {"key": "ssh_password_auth", "value": True},
+                    {"key": "aslr", "value": "full"},
+                    {"key": "nx", "value": "on"},
+                    {"key": "stack_canary", "value": "off"},
+                    {"key": "pie", "value": "off"},
+                    {"key": "relro", "value": "off"},
+                ],
+            )
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

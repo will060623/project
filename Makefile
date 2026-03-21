@@ -174,6 +174,14 @@ vm-evidence: ## Week 7 VM 실환경 증적 수집 (boot/ssh/insmod)
 vm-playbook-evidence: ## Week 7 VM 전용 Playbook(T1014) 실행 증적 수집
 	cd execution-service && bash scripts/collect_t1014_playbook_evidence.sh
 
+.PHONY: vm-live-safe
+vm-live-safe: ## VS Code/WSL 안전 모드로 VM live validation 실행
+	cd execution-service && $(PYTHON) scripts/run_vm_live_validation.py
+
+.PHONY: juice-shop-live-safe
+juice-shop-live-safe: ## Juice Shop 관리자 API+UI live validation 실행
+	cd execution-service && $(PYTHON) scripts/run_juice_shop_live_validation.py
+
 .PHONY: run-core
 run-core: ## Core Service 실행 (포트 5000)
 	cd core-service && CORE_APP_API_BASE=http://127.0.0.1:8000 $(PYTHON) -m flask --app src.api.server:app run --host 0.0.0.0 --port 5000

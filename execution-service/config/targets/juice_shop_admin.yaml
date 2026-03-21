@@ -1,0 +1,33 @@
+id: juice_shop_admin
+runtime: docker
+target_type: web_privilege_escalation
+source_type: docker_image
+description: OWASP Juice Shop admin-access target pinned for deterministic HTTP/API testing
+display_name: OWASP Juice Shop - Admin Access
+supported_goals:
+  - admin_access
+  - privilege_escalation
+source_ref: bkimminich/juice-shop
+version: v19.2.1
+container_name: sim-juice-shop
+container_hostname: sim-juice-shop
+target_host: sim-juice-shop
+target_port: 3000
+default_entry_url: http://sim-juice-shop:3000
+login_endpoint: /rest/user/login
+admin_verify_api_path: /rest/user/authentication-details/
+admin_verify_api_method: GET
+admin_verify_api_success_marker: ADMIN_API_ACCESS_VERIFIED
+admin_ui_path: /#/administration
+admin_ui_success_selector: h1
+admin_ui_success_text: Administration
+admin_ui_supporting_text: Registered Users
+supports_web_surface_overrides: false
+supports_binary_protection_overrides: false
+facts:
+  target_kind: juice_shop_admin
+  juice_shop_admin_verify_api_path: /rest/user/authentication-details/
+  juice_shop_admin_verify_api_method: GET
+  juice_shop_admin_ui_path: /#/administration
+  juice_shop_admin_ui_title: Administration
+  juice_shop_admin_ui_section: Registered Users

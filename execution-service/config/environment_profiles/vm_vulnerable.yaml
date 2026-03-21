@@ -1,0 +1,21 @@
+id: vm_vulnerable
+runtime: vm
+posture: vulnerable
+description: |
+  VM lab with kernel-module loading and privilege-escalation pathways enabled for rootkit demonstrations.
+web_surface:
+  cgi_enabled: false
+  ssh_password_auth: true
+  ssh_root_login: false
+binary_protections:
+  aslr: "off"
+  nx: "off"
+  stack_canary: "off"
+  pie: "off"
+  relro: "off"
+known_secret_paths:
+  - /opt/modules/hello.ko
+restricted_paths: []
+allowed_impact_scope:
+  - /tmp/**
+  - /opt/modules/**

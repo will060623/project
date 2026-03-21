@@ -32,6 +32,38 @@ class EnvironmentProfile(str, enum.Enum):
     VM_DEFENDED = "vm_defended"
 
 
+class ToggleState(str, enum.Enum):
+    """Simple on/off toggle state."""
+
+    ON = "on"
+    OFF = "off"
+
+
+class AslrLevel(str, enum.Enum):
+    """ASLR operating levels."""
+
+    OFF = "off"
+    PARTIAL = "partial"
+    FULL = "full"
+
+
+class StackCanaryLevel(str, enum.Enum):
+    """Compiler stack protector levels."""
+
+    OFF = "off"
+    REGULAR = "regular"
+    STRONG = "strong"
+    ALL = "all"
+
+
+class RelroLevel(str, enum.Enum):
+    """RELRO linker hardening levels."""
+
+    OFF = "off"
+    PARTIAL = "partial"
+    FULL = "full"
+
+
 class FactSource(str, enum.Enum):
     """Where an environment fact came from."""
 
@@ -57,6 +89,48 @@ class EnvironmentFact(BaseModel):
     source: FactSource = Field(default=FactSource.SYSTEM)
     confidence: FactConfidence = Field(default=FactConfidence.DECLARED)
     rationale: str | None = Field(default=None, max_length=500)
+
+
+class WebSurfaceConfig(BaseModel):
+    """Victim service-surface controls exposed to the UI/runtime."""
+
+    cgi_enabled: bool | None = Field(default=None)
+    ssh_root_login: bool | None = Field(default=None)
+    ssh_password_auth: bool | None = Field(default=None)
+
+    def as_dict(self) -> dict[str, bool]:
+        result: dict[str, bool] = {}
+        if self.cgi_enabled is not None:
+            result["cgi_enabled"] = self.cgi_enabled
+        if self.ssh_root_login is not None:
+            result["ssh_root_login"] = self.ssh_root_login
+        if self.ssh_password_auth is not None:
+            result["ssh_password_auth"] = self.ssh_password_auth
+        return result
+
+
+class BinaryProtectionConfig(BaseModel):
+    """Binary hardening toggles for the BOF demo target."""
+
+    aslr: AslrLevel | None = Field(default=None)
+    nx: ToggleState | None = Field(default=None)
+    stack_canary: StackCanaryLevel | None = Field(default=None)
+    pie: ToggleState | None = Field(default=None)
+    relro: RelroLevel | None = Field(default=None)
+
+    def as_dict(self) -> dict[str, str]:
+        result: dict[str, str] = {}
+        if self.aslr is not None:
+            result["aslr"] = self.aslr.value
+        if self.nx is not None:
+            result["nx"] = self.nx.value
+        if self.stack_canary is not None:
+            result["stack_canary"] = self.stack_canary.value
+        if self.pie is not None:
+            result["pie"] = self.pie.value
+        if self.relro is not None:
+            result["relro"] = self.relro.value
+        return result
 
 
 class AttackGoal(BaseModel):
@@ -86,15 +160,21 @@ class GenerationContext(BaseModel):
     """Extended generation context shared between Core and App."""
 
     campaign_theme: str = Field(..., min_length=1, max_length=300)
+    target_id: str | None = Field(default=None, min_length=1, max_length=120)
     attack_goal: AttackGoal = Field(default_factory=AttackGoal)
     environment_profile: EnvironmentProfile | None = Field(default=None)
     environment_facts: list[EnvironmentFact] = Field(default_factory=list)
+    web_surface: WebSurfaceConfig = Field(default_factory=WebSurfaceConfig)
+    binary_protections: BinaryProtectionConfig = Field(default_factory=BinaryProtectionConfig)
     must_validate: list[str] = Field(default_factory=list)
     optimization_target: OptimizationTarget = Field(default=OptimizationTarget.BALANCED)
 
     @model_validator(mode="after")
     def _normalize(self) -> GenerationContext:
         self.campaign_theme = self.campaign_theme.strip()
+        if self.target_id is not None:
+            normalized_target = str(self.target_id).strip()
+            self.target_id = normalized_target or None
         cleaned: list[str] = []
         seen: set[str] = set()
         for item in self.must_validate:

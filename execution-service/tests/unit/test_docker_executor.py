@@ -10,6 +10,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 
+from shared.exceptions import DockerError  # noqa: E402
+from shared.generation_contract import (  # noqa: E402
+    BinaryProtectionConfig,
+    RelroLevel,
+    StackCanaryLevel,
+    ToggleState,
+    WebSurfaceConfig,
+)
 from shared.models import ExecutionMode, ExecutionStatus, TestStep  # noqa: E402
 
 
@@ -263,6 +271,64 @@ class TestDockerExecutor:
             mock_wait.assert_called_once()
 
     @patch("docker.from_env")
+    def test_start_environment_passes_profile_to_compose(self, mock_from_env: MagicMock) -> None:
+        """start_environment는 victim profile 환경변수를 compose에 전달해야 한다."""
+        from unittest.mock import patch as patch2
+
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        mock_result = MagicMock(returncode=0, stderr="")
+
+        with (
+            patch2.object(executor, "_run_compose", return_value=mock_result) as mock_run_compose,
+            patch2.object(executor, "is_environment_running", return_value=True),
+            patch2.object(executor, "_wait_for_service_readiness"),
+        ):
+            executor.start_environment("docker_defended")
+
+        assert mock_run_compose.call_args.kwargs["extra_env"] == {
+            "ATTACK_SIM_ENV_PROFILE": "docker_defended"
+        }
+
+    @patch("docker.from_env")
+    def test_start_environment_retries_after_containerconfig_recreate_bug(
+        self,
+        mock_from_env: MagicMock,
+    ) -> None:
+        from unittest.mock import patch as patch2
+
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        failing = MagicMock(returncode=1, stderr="ERROR: for victim 'ContainerConfig'")
+        cleanup = MagicMock(returncode=0, stderr="")
+        success = MagicMock(returncode=0, stderr="")
+
+        with (
+            patch2.object(
+                executor,
+                "_run_compose",
+                side_effect=[failing, cleanup, success],
+            ) as mock_run_compose,
+            patch2.object(executor, "is_environment_running", return_value=True),
+            patch2.object(executor, "_wait_for_service_readiness"),
+        ):
+            executor.start_environment()
+
+        assert mock_run_compose.call_args_list[0].args[0] == ["up", "-d"]
+        assert mock_run_compose.call_args_list[1].args[0] == ["down", "-v"]
+        assert mock_run_compose.call_args_list[2].args[0] == ["up", "-d"]
+
+    @patch("docker.from_env")
     def test_start_environment_timeout_includes_container_statuses(
         self,
         mock_from_env: MagicMock,
@@ -313,3 +379,130 @@ class TestDockerExecutor:
 
         executor = DockerExecutor()
         assert executor._probe_from_attacker("echo ready") is True
+
+    @patch("docker.from_env")
+    def test_assert_requested_matches_observed_passes_on_exact_match(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        executor._assert_requested_matches_observed(
+            web_surface=WebSurfaceConfig(
+                cgi_enabled=False,
+                ssh_root_login=False,
+                ssh_password_auth=True,
+            ),
+            binary_protections=BinaryProtectionConfig(
+                nx=ToggleState.ON,
+                stack_canary=StackCanaryLevel.STRONG,
+                pie=ToggleState.ON,
+                relro=RelroLevel.FULL,
+            ),
+            facts=[
+                {"key": "cgi_enabled", "value": False},
+                {"key": "ssh_root_login", "value": False},
+                {"key": "ssh_password_auth", "value": True},
+                {"key": "aslr", "value": "full"},
+                {"key": "nx", "value": "on"},
+                {"key": "stack_canary", "value": "strong"},
+                {"key": "pie", "value": "on"},
+                {"key": "relro", "value": "full"},
+            ],
+        )
+
+    @patch("docker.from_env")
+    def test_assert_requested_matches_observed_raises_on_mismatch(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        with pytest.raises(DockerError, match="expected=on observed=off"):
+            executor._assert_requested_matches_observed(
+                web_surface=WebSurfaceConfig(
+                    cgi_enabled=True,
+                    ssh_root_login=True,
+                    ssh_password_auth=True,
+                ),
+                binary_protections=BinaryProtectionConfig(nx=ToggleState.ON),
+                facts=[
+                    {"key": "cgi_enabled", "value": True},
+                    {"key": "ssh_root_login", "value": True},
+                    {"key": "ssh_password_auth", "value": True},
+                    {"key": "aslr", "value": "full"},
+                    {"key": "nx", "value": "off"},
+                    {"key": "stack_canary", "value": "off"},
+                    {"key": "pie", "value": "off"},
+                    {"key": "relro", "value": "off"},
+                ],
+            )
+
+    @patch("docker.from_env")
+    def test_apply_environment_configuration_switches_to_juice_shop_target(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        with (
+            patch.object(executor, "_ensure_juice_shop_target") as mock_ensure,
+            patch.object(
+                executor,
+                "_collect_juice_shop_facts",
+                return_value=[{"key": "target_id", "value": "juice_shop_admin"}],
+            ) as mock_collect,
+        ):
+            facts = executor.apply_environment_configuration(
+                web_surface=WebSurfaceConfig(),
+                binary_protections=BinaryProtectionConfig(),
+                target_id="juice_shop_admin",
+            )
+
+        mock_ensure.assert_called_once()
+        mock_collect.assert_called_once()
+        assert facts[0]["value"] == "juice_shop_admin"
+
+    @patch("docker.from_env")
+    def test_collect_juice_shop_facts_exposes_api_and_ui_markers(
+        self, mock_from_env: MagicMock
+    ) -> None:
+        mock_client = MagicMock()
+        mock_from_env.return_value = mock_client
+        mock_client.ping.return_value = True
+
+        from docker_executor.docker_executor import DockerExecutor
+
+        executor = DockerExecutor()
+        with patch.object(executor, "_probe_from_attacker", return_value=True):
+            facts = executor._collect_juice_shop_facts(
+                {
+                    "id": "juice_shop_admin",
+                    "target_type": "web_privilege_escalation",
+                    "default_entry_url": "http://sim-juice-shop:3000",
+                    "target_host": "sim-juice-shop",
+                    "login_endpoint": "/rest/user/login",
+                    "admin_verify_api_path": "/rest/user/authentication-details/",
+                    "admin_verify_api_method": "GET",
+                    "admin_ui_path": "/#/administration",
+                    "admin_ui_success_text": "Administration",
+                    "admin_ui_supporting_text": "Registered Users",
+                }
+            )
+
+        by_key = {fact["key"]: fact["value"] for fact in facts}
+        assert by_key["juice_shop_admin_verify_api_path"] == "/rest/user/authentication-details/"
+        assert by_key["juice_shop_admin_ui_title"] == "Administration"
+        assert by_key["juice_shop_admin_ui_section"] == "Registered Users"
