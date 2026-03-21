@@ -3,7 +3,7 @@
 > 작성일: 2026-02-23
 > 반복 검증: Ralph-loop iteration 8+ (자기 충족 가이드 목표)
 > Phase 통합: 2026-02-26 — 초기 계획(Phase 1-9)과 로드맵(A-E)을 Phase 1~5로 일원화
-> 상태: 계획 확정
+> 상태: 2026-03-21 코드/게이트 기준 갱신
 > **이 문서의 목표:** 개발자가 이 문서만 읽고 Execution Service를 설계·구현·검증할 수 있어야 한다.
 
 ## 목차
@@ -31,10 +31,10 @@
 | 통합 Phase | 구 로드맵 | 구 초기계획 (해당분) | Week | 상태 |
 |-----------|----------|-------------------|------|------|
 | Phase 1 | A | 4,5,6 | 4 | DONE |
-| Phase 2 | B | — | 5-7 | Partial |
+| Phase 2 | B | — | 5-7 | Met |
 | Phase 3 | C | — | 8-9 | Met (Execution scope) |
-| Phase 4 | D | — | 10-12 | Not Started |
-| Phase 5 | E | 8,9 | 13-16 | Not Started |
+| Phase 4 | D | — | 10-12 | Met |
+| Phase 5 | E | 8,9 | 13-16 | Partial (코드/게이트 완료, 보고서/영상 미완료) |
 
 > 초기 계획 Phase 2(Collector), 3(Converter), 7(CLI)는 Core Service 담당(김가경, 김민석)이므로 이 로드맵에 포함하지 않는다.
 
@@ -1392,9 +1392,10 @@ curl -sf -X POST http://localhost:5001/api/execute \
 | 2 | 4개 step 모두 SUCCESS: `uname -r` 출력 확인, `insmod hello.ko` → `lsmod \| grep hello`에서 "hello" 출력, `dmesg`에서 "simulated rootkit install" 확인. Dashboard에서 execution_mode=vm 표시. | insmod 실패 → Golden Image에서 `ls /opt/modules/hello.ko` 확인. QEMU 미부팅 → `make vm-readiness` 재점검. |
 | 3 | 8+ step 중 최소 6개 SUCCESS: 파일 암호화 (`openssl enc`) + 랜섬노트 생성 + 백업 삭제 시뮬레이션. Safety Guard가 `rm -rf /` 차단(BLOCKED) 시연 1건 이상. | 암호화 실패 → attacker 컨테이너에 openssl 존재 확인. 차단 미동작 → test_safety_guard_bypass.py 회귀 확인. |
 
-**시나리오 3 확장: `ransomware.yaml` 10-step 드래프트 (현재 3 step → 아래로 교체)**
+**시나리오 3 확장: `ransomware.yaml` 설계 드래프트**
 
-> 현재 파일은 3 step skeleton이다. Phase 5 전에 아래 내용으로 교체한다.
+> 아래 내용은 설계 초안 기록이다.
+> 현재 저장소의 `data/playbooks/ransomware.yaml`은 deterministic live-safe 검증용 11-step 버전으로 이미 교체되었다.
 > attacker 컨테이너에서 victim으로 SSH 접속 후 랜섬웨어 킬체인을 시뮬레이션한다.
 > Step 9는 Safety Guard가 **BLOCKED** 처리하는 시연용이다 (의도적 차단).
 
@@ -2370,18 +2371,25 @@ MIXED_PAYLOAD = {
 - Mixed: `scenario_name` 매핑 + `execution_mode: docker_only` → mode 미지정 step에 `execution_mode=docker` 적용 (이미 명시된 step은 유지)
 
 ### Phase 4 완료 기준 (Week 12)
-- [ ] Dashboard에서 Playbook 실행 이력 조회 가능
-- [ ] 실행 상세 (step별 결과) 표시
-- [ ] SSE 실시간 로그 스트리밍 동작
-- [ ] ATT&CK 히트맵 표시
+- [x] Dashboard에서 Playbook 실행 이력 조회 가능
+- [x] 실행 상세 (step별 결과) 표시
+- [x] SSE 실시간 로그 스트리밍 동작
+- [x] ATT&CK 히트맵 표시
 
 ### Phase 5 완료 기준 (Week 16)
-- [ ] E2E 파이프라인 (Core → Execution → Dashboard) 동작 — `scripts/e2e_test.sh` 6단계 모두 OK 출력
-- [ ] 데모 시나리오 1: v3.1 Docker 웹 서버 침투 — 12/13 SUCCESS, SSE 실시간 갱신 확인, 히트맵 12기법 표시
-- [ ] 데모 시나리오 2: VM 커널 루트킷 — 4/4 SUCCESS, insmod+lsmod+dmesg 출력 확인
-- [ ] 데모 시나리오 3: 랜섬웨어 — 6+ SUCCESS, Safety Guard 차단(BLOCKED) 1건 이상
+- [x] E2E 파이프라인 (Core → Execution → Dashboard) 동작 — `make phase5-gate` 기준 E2E/ Core pipeline/ Dashboard assertions 통과
+- [x] 데모 시나리오 1: v3.1 Docker 웹 서버 침투 — 12/13 SUCCESS, SSE 실시간 갱신 확인, 히트맵 12기법 표시
+- [x] 데모 시나리오 2: VM 커널 루트킷 — 4/4 SUCCESS, insmod+lsmod+dmesg 출력 확인
+- [x] 데모 시나리오 3: 랜섬웨어 — 10 SUCCESS, Safety Guard 차단(BLOCKED) 1건 이상
 - [ ] 기술 보고서 제출 — 7장 구조 (서론~결론), 데모 결과 스크린샷 포함
 - [ ] 시연 영상 촬영 — 5-7분, 3개 시나리오 + Safety Guard 데모 + 히트맵
+
+> 2026-03-21 검증 기준:
+> - `make phase5-gate` 통과
+> - `make juice-shop-live-safe` 통과
+> - `make vm-live-safe` 통과
+> - `make ransomware-live-safe` 통과
+> 남은 공식 미완료 항목은 기술 보고서와 시연 영상이다.
 
 ---
 

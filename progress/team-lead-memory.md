@@ -1,6 +1,6 @@
 # Team Lead Memory (Persistent)
 
-> Created: 2026-02-26  
+> Created: 2026-02-26
 > Purpose: 다음 세션에서도 동일한 관리 기준과 우선순위를 유지하기 위한 고정 메모
 
 ---
@@ -40,16 +40,17 @@
 
 현재 관리 우선순위:
 
-1. Phase 2 완료 (Week 7) — VM Executor 실동작
-2. Phase 3 완료 (Week 9) — Core Playbook 호환 + OpenAPI 공유 + 에러 응답 정리
-3. Phase 4 완료 (Week 12) — Dashboard 실행 상세 + SSE + ATT&CK 히트맵
-4. Phase 5 완료 (Week 16) — E2E, 데모 3종, 기술 보고서, 시연 영상
+1. Phase 5 마감 — 기술 보고서 + 시연 영상 + 문서 상태 정합성
+2. Upstream 동기화 유지 — `sync/upstream-phase5-bridge` 기준 merge 경로 관리
+3. 다음 확장 마일스톤 준비 — Juice Shop BAC 확장, 환경 프로파일 고도화
 
 핵심 미해결 리스크(지속 추적):
 
 - VM 동시성/충돌 회귀 방어선
 - 네트워크 격리 검증 자동화(설정 확인이 아닌 테스트 보장)
 - SSE 이벤트 계약(status/step/done/timeout/error) 테스트 고정
+- `docker-compose` v1 `ContainerConfig` recreate 버그 대응 유지
+- VS Code/WSL에서는 ad-hoc live 검증 금지, safe runner만 사용
 
 ---
 
@@ -78,6 +79,12 @@
 - 데모 시나리오 3개 검증
 - 보고서/영상 완료
 
+### 2026-03-21 운영 기준선
+- `make phase5-gate` 통과 상태를 현재 코드 기준선으로 본다.
+- `make juice-shop-live-safe`, `make vm-live-safe`, `make ransomware-live-safe`는 ad-hoc 검증 대신 공식 live runner로 사용한다.
+- Phase 5에서 코드/게이트 기준으로 남은 공식 미완료는 `기술 보고서`와 `시연 영상`이다.
+- `upstream/develop` direct push는 하지 않고, `sync/upstream-phase5-bridge` 브랜치로 merge 경로를 유지한다.
+
 ---
 
 ## 5. Operating Rules for Future Sessions
@@ -95,6 +102,5 @@
 
 ## 6. Note
 
-이 파일은 팀장 관점의 세션 고정 메모다.  
+이 파일은 팀장 관점의 세션 고정 메모다.
 새로운 로드맵/의사결정 문서가 생기면 본 파일을 먼저 업데이트하고 작업 판단에 반영한다.
-

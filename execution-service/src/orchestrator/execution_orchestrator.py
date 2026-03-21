@@ -149,7 +149,22 @@ class ExecutionOrchestrator:
     def list_executions(self) -> list[ExecutionResult]:
         """모든 실행 결과를 조회한다."""
         with self._lock:
-            return [r.model_copy(deep=True) for r in self._executions.values()]
+            results = {
+                exec_id: result.model_copy(deep=True)
+                for exec_id, result in self._executions.items()
+            }
+
+        log_dir = self._get_log_dir()
+        if log_dir.exists():
+            for log_path in log_dir.glob("*.json"):
+                exec_id = log_path.stem
+                if exec_id in results:
+                    continue
+                loaded = self.load_result_from_file(exec_id)
+                if loaded is not None:
+                    results[exec_id] = loaded
+
+        return list(results.values())
 
     def _update_running_steps(self, exec_id: str, steps: list[StepResult]) -> None:
         """RUNNING 상태의 실행에 중간 step 결과를 반영한다 (SSE 스트리밍 지원)."""

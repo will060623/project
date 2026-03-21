@@ -1,8 +1,11 @@
 """Orchestrator 스레드 안전성 및 새 기능 테스트."""
 
+# ruff: noqa: E402, F841, N803, N806, SIM105
+
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -16,12 +19,12 @@ from shared.models import (
     ExecuteRequest,
     ExecutionMode,
     ExecutionOptions,
+    ExecutionResult,
     ExecutionStatus,
     Playbook,
     StepResult,
     TestStep,
 )
-
 
 # ── exec_id 충돌 방지 테스트 ──
 
@@ -291,7 +294,7 @@ class TestReferenceCountingCleanup:
 
 class TestListExecutions:
     @patch("orchestrator.execution_orchestrator.DockerExecutor")
-    def test_list_executions(self, MockDockerExecutor: MagicMock) -> None:
+    def test_list_executions(self, MockDockerExecutor: MagicMock, tmp_path: Path) -> None:
         """list_executions가 모든 실행 결과를 반환하는지 확인."""
         mock_executor = MagicMock()
         mock_executor.is_environment_running.return_value = True
@@ -309,18 +312,54 @@ class TestListExecutions:
         orch = ExecutionOrchestrator()
         orch._docker_executor = mock_executor
 
-        for i in range(3):
-            request = ExecuteRequest(
-                playbook=Playbook(
-                    scenario=f"List Test {i}",
-                    tests=[TestStep(technique="T1059", command="whoami", target="victim")],
-                ),
-                options=ExecutionOptions(cleanup=False),
-            )
-            orch.execute(request)
+        with patch.object(ExecutionOrchestrator, "_get_log_dir", return_value=tmp_path / "logs"):
+            for i in range(3):
+                request = ExecuteRequest(
+                    playbook=Playbook(
+                        scenario=f"List Test {i}",
+                        tests=[TestStep(technique="T1059", command="whoami", target="victim")],
+                    ),
+                    options=ExecutionOptions(cleanup=False),
+                )
+                orch.execute(request)
 
-        all_results = orch.list_executions()
+            all_results = orch.list_executions()
         assert len(all_results) == 3
+
+    @patch("orchestrator.execution_orchestrator.DockerExecutor")
+    def test_list_executions_includes_persisted_results(
+        self,
+        MockDockerExecutor: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """메모리 밖으로 저장된 결과도 목록에 포함되어야 한다."""
+        mock_executor = MagicMock()
+        MockDockerExecutor.return_value = mock_executor
+
+        from orchestrator.execution_orchestrator import ExecutionOrchestrator
+
+        orch = ExecutionOrchestrator()
+        orch._docker_executor = mock_executor
+
+        persisted = ExecutionResult(
+            exec_id="persist01",
+            scenario="Persisted Demo",
+            status=ExecutionStatus.SUCCESS,
+            started_at=datetime.now(timezone.utc),
+            steps=[],
+            total_duration_seconds=0.1,
+        )
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        (log_dir / "persist01.json").write_text(
+            persisted.model_dump_json(indent=2),
+            encoding="utf-8",
+        )
+
+        with patch.object(ExecutionOrchestrator, "_get_log_dir", return_value=log_dir):
+            all_results = orch.list_executions()
+
+        assert any(result.exec_id == "persist01" for result in all_results)
 
 
 # ── cancel_execution 반환값 테스트 ──
@@ -373,20 +412,24 @@ class TestCancelReturnValue:
 
 class TestStartedAtConsistency:
     @patch("orchestrator.execution_orchestrator.DockerExecutor")
-    def test_started_at_matches_between_running_and_final(self, MockDockerExecutor: MagicMock) -> None:
+    def test_started_at_matches_between_running_and_final(
+        self, MockDockerExecutor: MagicMock
+    ) -> None:
         """RUNNING 상태의 started_at과 최종 결과의 started_at이 동일해야 한다."""
         mock_executor = MagicMock()
         mock_executor.is_environment_running.return_value = True
 
         captured_running_started_at = []
 
-        original_execute_step = MagicMock(return_value=StepResult(
-            technique="T1059",
-            command="whoami",
-            execution_mode=ExecutionMode.DOCKER,
-            status=ExecutionStatus.SUCCESS,
-            output="ok",
-        ))
+        original_execute_step = MagicMock(
+            return_value=StepResult(
+                technique="T1059",
+                command="whoami",
+                execution_mode=ExecutionMode.DOCKER,
+                status=ExecutionStatus.SUCCESS,
+                output="ok",
+            )
+        )
 
         def capturing_execute_step(step, timeout=60):
             # 실행 중에 RUNNING 상태의 started_at 캡처
@@ -439,8 +482,7 @@ class TestRefCountLeakPrevention:
         except RuntimeError:
             pass
 
-        assert orch._active_executions == 0, \
-            "시작 실패 후에도 _active_executions가 0이어야 한다"
+        assert orch._active_executions == 0, "시작 실패 후에도 _active_executions가 0이어야 한다"
 
 
 # ── cancel/timeout 시 break 동작 테스트 ──
@@ -482,6 +524,7 @@ class TestCancelBreakBehavior:
 
         # timeout=1초로 강제 타임아웃 유도
         import time
+
         mock_executor.execute_step.side_effect = lambda step, timeout=60: (
             time.sleep(0.8),
             StepResult(
@@ -497,8 +540,9 @@ class TestCancelBreakBehavior:
 
         # timeout된 step은 최대 1개 (break로 즉시 중단)
         timeout_steps = [s for s in result.steps if s.status == ExecutionStatus.TIMEOUT]
-        assert len(timeout_steps) <= 1, \
-            f"break 후 timeout step은 최대 1개여야 하지만 {len(timeout_steps)}개"
+        assert (
+            len(timeout_steps) <= 1
+        ), f"break 후 timeout step은 최대 1개여야 하지만 {len(timeout_steps)}개"
 
 
 # ── BUG#6: 환경 관리 참조 카운팅 동기화 테스트 ──
@@ -664,8 +708,7 @@ class TestExecutionsEviction:
             )
             orch.execute(request)
 
-        assert len(orch._executions) <= 5, \
-            f"_executions가 {len(orch._executions)}개로 한계를 초과"
+        assert len(orch._executions) <= 5, f"_executions가 {len(orch._executions)}개로 한계를 초과"
 
     def test_completed_status_is_evictable(self) -> None:
         """ExecutionStatus.COMPLETED도 eviction 대상이어야 한다."""
@@ -889,8 +932,9 @@ class TestRunningStuckPrevention:
 
         # 저장된 모든 결과도 RUNNING이 아니어야 한다
         for stored in orch.list_executions():
-            assert stored.status != ExecutionStatus.RUNNING, \
-                f"exec_id={stored.exec_id}가 RUNNING 상태로 고착됨"
+            assert (
+                stored.status != ExecutionStatus.RUNNING
+            ), f"exec_id={stored.exec_id}가 RUNNING 상태로 고착됨"
 
     @patch("orchestrator.execution_orchestrator.DockerExecutor")
     @patch("orchestrator.execution_orchestrator.select_execution_mode")
@@ -924,8 +968,9 @@ class TestRunningStuckPrevention:
 
         # 모든 저장된 결과가 RUNNING이 아니어야 한다
         for stored in orch.list_executions():
-            assert stored.status != ExecutionStatus.RUNNING, \
-                f"exec_id={stored.exec_id}가 RUNNING 상태로 고착됨"
+            assert (
+                stored.status != ExecutionStatus.RUNNING
+            ), f"exec_id={stored.exec_id}가 RUNNING 상태로 고착됨"
 
 
 # ── 8차 검증: Docker 타임아웃 캡 테스트 ──
@@ -971,8 +1016,9 @@ class TestDockerTimeoutCap:
         from docker_executor.docker_executor import _DOCKER_CLIENT_TIMEOUT
 
         for t in captured_timeouts:
-            assert t < _DOCKER_CLIENT_TIMEOUT, \
-                f"step timeout {t}이 Docker client timeout {_DOCKER_CLIENT_TIMEOUT} 이상"
+            assert (
+                t < _DOCKER_CLIENT_TIMEOUT
+            ), f"step timeout {t}이 Docker client timeout {_DOCKER_CLIENT_TIMEOUT} 이상"
 
 
 # ── 8차 검증: cancel_execution 반환값 세분화 테스트 ──
@@ -1214,9 +1260,7 @@ class TestVMConcurrency:
 
     @patch("orchestrator.execution_orchestrator.VMExecutor")
     @patch("orchestrator.execution_orchestrator.DockerExecutor")
-    def test_vm_ref_count_consistency(
-        self, MockDockerExecutor, MockVMExecutor
-    ) -> None:
+    def test_vm_ref_count_consistency(self, MockDockerExecutor, MockVMExecutor) -> None:
         """동시 acquire/release 후 _active_vm_executions 카운터가 0이어야 한다."""
         from orchestrator.execution_orchestrator import ExecutionOrchestrator
 
@@ -1230,8 +1274,7 @@ class TestVMConcurrency:
 
         # Phase 1: 동시 acquire
         threads = [
-            threading.Thread(target=orch._acquire_vm_env, args=(f"e-{i}",))
-            for i in range(N)
+            threading.Thread(target=orch._acquire_vm_env, args=(f"e-{i}",)) for i in range(N)
         ]
         for t in threads:
             t.start()
@@ -1241,10 +1284,7 @@ class TestVMConcurrency:
         assert orch._active_vm_executions == N
 
         # Phase 2: 동시 release (cleanup=False → stop_environment 호출 안 함)
-        threads = [
-            threading.Thread(target=orch._release_vm_env, args=(False,))
-            for i in range(N)
-        ]
+        threads = [threading.Thread(target=orch._release_vm_env, args=(False,)) for i in range(N)]
         for t in threads:
             t.start()
         for t in threads:
@@ -1254,9 +1294,7 @@ class TestVMConcurrency:
 
     @patch("orchestrator.execution_orchestrator.VMExecutor")
     @patch("orchestrator.execution_orchestrator.DockerExecutor")
-    def test_vm_acquire_failure_rollback(
-        self, MockDockerExecutor, MockVMExecutor
-    ) -> None:
+    def test_vm_acquire_failure_rollback(self, MockDockerExecutor, MockVMExecutor) -> None:
         """start_environment 실패 시 _active_vm_executions 카운터가 원복되어야 한다."""
         from orchestrator.execution_orchestrator import ExecutionOrchestrator
         from shared.exceptions import VMError
@@ -1277,9 +1315,7 @@ class TestVMConcurrency:
 
     @patch("orchestrator.execution_orchestrator.VMExecutor")
     @patch("orchestrator.execution_orchestrator.DockerExecutor")
-    def test_vm_sequential_no_state_interference(
-        self, MockDockerExecutor, MockVMExecutor
-    ) -> None:
+    def test_vm_sequential_no_state_interference(self, MockDockerExecutor, MockVMExecutor) -> None:
         """순차 VM 실행 간 상태 간섭이 없어야 한다."""
         from orchestrator.execution_orchestrator import ExecutionOrchestrator
 
@@ -1330,9 +1366,7 @@ class TestVMConcurrency:
 
     @patch("orchestrator.execution_orchestrator.VMExecutor")
     @patch("orchestrator.execution_orchestrator.DockerExecutor")
-    def test_concurrent_vm_steps_are_serialized(
-        self, MockDockerExecutor, MockVMExecutor
-    ) -> None:
+    def test_concurrent_vm_steps_are_serialized(self, MockDockerExecutor, MockVMExecutor) -> None:
         """동시 VM 실행에서도 execute_step은 직렬화되어야 한다."""
         from orchestrator.execution_orchestrator import ExecutionOrchestrator
 
