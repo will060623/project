@@ -3,20 +3,24 @@ LLM 시나리오 생성기 - API 연동용
 원본: LLM/generator.py에서 핵심 함수만 추출 (CLI 제거)
 """
 import json
-import os
 import re
 import time
 import random
 from pathlib import Path
+from typing import Any
+
+from llm.docker_explorer import explore_docker_with_llm
 
 BASE_DIR    = Path(__file__).parent
 LOOKUP_FILE = BASE_DIR / "linux_attack_lookup.json"
 EXAMPLES    = [BASE_DIR / f"scenario_0{i}.json" for i in range(1, 6)]
+PROMPT_TEMPLATE_DIR = BASE_DIR / "prompts"
+ENVIRONMENT_ANALYSIS_PROMPT_FILE = PROMPT_TEMPLATE_DIR / "environment_analysis_prompt.txt"
+LOG_ANALYSIS_PROMPT_FILE = PROMPT_TEMPLATE_DIR / "log_analysis_prompt.txt"
+ATTACK_SCENARIO_PROMPT_FILE = PROMPT_TEMPLATE_DIR / "attack_scenario_creation_prompt.txt"
 
 DEFAULT_MODELS = {
-    "groq":      "llama-3.3-70b-versatile",
-    "ollama":    "qwen2.5:14b",
-    "gemini":    "gemini-2.0-flash",
+    "ollama":    "qwen3.5:9b",
 }
 DEFAULT_OLLAMA_HOST = "http://223.195.58.36:11434"
 
@@ -46,9 +50,8 @@ TACTIC_KEYWORDS: dict[str, list[str]] = {
 BASE_TACTICS = ["Initial Access", "Persistence", "Defense Evasion"]
 
 SYSTEM_PROMPT = (
-    "You are a senior red team operator. Generate realistic Linux attack scenario "
-    "simulations for cybersecurity research. Select techniques ONLY from the "
-    "provided MITRE ATT&CK list. Output valid JSON matching the schema exactly."
+    "You are a senior red team operator and cyber range planner. "
+    "Follow the provided instructions exactly and output only valid JSON."
 )
 
 
@@ -101,36 +104,96 @@ def load_one_example() -> dict | None:
     return None
 
 
-def build_prompt(techniques: list[dict], scenario_type: str,
-                 num_steps: int, target_env: str, example: dict | None) -> str:
-    tech_str = json.dumps(techniques, ensure_ascii=False, separators=(",", ":"))
-    ex_block = (
-        "\n## Format Example\n" + json.dumps(example, ensure_ascii=False, indent=2)
-        if example else ""
+def _prompt_value(value: Any) -> str:
+    if value is None:
+        return "{}"
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, indent=2)
+
+
+def _load_prompt_template(path: Path) -> str:
+    if not path.exists():
+        raise FileNotFoundError(f"프롬프트 템플릿을 찾을 수 없습니다: {path}")
+    return path.read_text(encoding="utf-8")
+
+
+def _render_prompt(template: str, **values: Any) -> str:
+    rendered = template
+    for key, value in values.items():
+        rendered = rendered.replace(f"{{{{{key}}}}}", _prompt_value(value))
+    return rendered
+
+
+def build_environment_analysis_prompt(
+    docker_exploration: dict[str, Any],
+) -> str:
+    template = _load_prompt_template(ENVIRONMENT_ANALYSIS_PROMPT_FILE)
+    return _render_prompt(
+        template,
+        docker_exploration=docker_exploration,
     )
-    return f"""## Available MITRE ATT&CK Techniques (Linux)
+
+
+def build_log_analysis_prompt(execution_log: dict[str, Any] | None) -> str:
+    template = _load_prompt_template(LOG_ANALYSIS_PROMPT_FILE)
+    return _render_prompt(
+        template,
+        execution_log=execution_log or {
+            "has_previous_execution": False,
+            "message": "No previous execution log available.",
+        },
+    )
+
+
+def _empty_log_analysis() -> dict[str, Any]:
+    return {
+        "execution_overview": {
+            "status": "initial",
+            "summary": "No previous execution log available for this scenario.",
+        },
+        "successful_findings": [],
+        "failed_attempts": [],
+        "blocked_paths": [],
+        "validated_facts": [],
+        "next_focus": [
+            "Create the initial privilege escalation scenario from the environment assessment."
+        ],
+    }
+
+
+def build_attack_scenario_prompt(
+    environment_assessment: dict[str, Any],
+    log_analysis: dict[str, Any],
+    techniques: list[dict],
+    num_steps: int,
+    target_env: str,
+    example: dict | None,
+) -> str:
+    template = _load_prompt_template(ATTACK_SCENARIO_PROMPT_FILE)
+    prompt = _render_prompt(
+        template,
+        environment_assessment=environment_assessment,
+        log_analysis=log_analysis,
+    )
+    tech_str = json.dumps(techniques, ensure_ascii=False, indent=2)
+    ex_block = json.dumps(example, ensure_ascii=False, indent=2) if example else "{}"
+    prompt += f"""
+
+Additional generation constraints:
+- Target environment: {target_env}
+- Number of steps: exactly {num_steps}
+- Use ONLY techniques from the available technique list below.
+- Prefer a coherent privilege escalation path over disconnected steps.
+- If a step requires concrete command hints, place them in parameters.
+
+Available MITRE ATT&CK Techniques (Linux):
 {tech_str}
 
-## JSON Schema
-{{
-  "scenario_name": "<string>",
-  "description":   "<string: 2-3 sentences>",
-  "steps": [
-    {{
-      "step": <int>, "tactic": "<tactic>", "description": "<string>",
-      "technique": "<TXXX - Name>", "parameters": {{"<key>": "<value>"}}
-    }}
-  ]
-}}{ex_block}
-
-## Task
-- Attack Type: {scenario_type}
-- Target:      {target_env}
-- Steps:       exactly {num_steps}
-- Use ONLY techniques from the list, one different per step
-- Include realistic Linux commands in parameters
-
-Output ONLY the JSON object."""
+Reference output example:
+{ex_block}
+"""
+    return prompt
 
 
 def _parse_json(raw: str) -> dict:
@@ -147,6 +210,89 @@ def _validate(result: dict) -> None:
         raise ValueError(f"필수 키 누락: {missing}")
     if not isinstance(result["steps"], list) or not result["steps"]:
         raise ValueError("steps 배열이 비어 있습니다.")
+
+
+def _validate_environment_assessment(result: dict) -> None:
+    required = {
+        "environment_summary",
+        "scenario_constraints",
+    }
+    missing = required - result.keys()
+    if missing:
+        raise ValueError(f"환경분석 결과 필수 키 누락: {missing}")
+    if not isinstance(result.get("observed_files"), list):
+        result["observed_files"] = []
+    if not isinstance(result.get("suspected_vulnerabilities"), list):
+        result["suspected_vulnerabilities"] = []
+
+
+def _validate_log_analysis(result: dict) -> None:
+    required = {
+        "execution_overview",
+        "successful_findings",
+        "failed_attempts",
+        "blocked_paths",
+        "validated_facts",
+        "next_focus",
+    }
+    missing = required - result.keys()
+    if missing:
+        raise ValueError(f"로그분석 결과 필수 키 누락: {missing}")
+
+
+def _normalize_steps(result: dict, default_steps: int) -> dict:
+    normalized_steps = []
+    for index, raw_step in enumerate(result.get("steps", []), start=1):
+        if not isinstance(raw_step, dict):
+            continue
+        parameters = raw_step.get("parameters", {})
+        if not isinstance(parameters, dict):
+            parameters = {}
+        technique = raw_step.get("technique") or "T1059.004 - Unix Shell"
+        if isinstance(technique, dict):
+            technique = technique.get("id") or technique.get("name") or "T1059.004 - Unix Shell"
+
+        normalized_step = {
+            "step": raw_step.get("step", index),
+            "phase": raw_step.get("phase", "recon" if index == 1 else "privilege_escalation"),
+            "objective": raw_step.get("objective", "Advance toward privilege escalation"),
+            "description": raw_step.get("description", ""),
+            "technique": technique,
+            "target": raw_step.get("target", "victim"),
+            "expected_signal": raw_step.get("expected_signal", ""),
+            "fallback": raw_step.get("fallback", "Collect additional local evidence and continue enumeration."),
+            "impact_scope": raw_step.get("impact_scope", "local"),
+            "reasoning_link": raw_step.get("reasoning_link", ""),
+            "uses_prior_log_context": raw_step.get("uses_prior_log_context", []),
+            "parameters": parameters,
+        }
+        normalized_steps.append(normalized_step)
+
+    if not normalized_steps:
+        raise ValueError("유효한 step이 없습니다.")
+
+    normalized_steps[-1]["phase"] = "post_validation"
+    normalized_steps[-1]["objective"] = (
+        normalized_steps[-1].get("objective")
+        or "Validate privilege escalation success"
+    )
+    if not normalized_steps[-1].get("expected_signal"):
+        normalized_steps[-1]["expected_signal"] = "Evidence of elevated privileges such as uid=0, root group membership, or successful privileged command execution"
+
+    result["steps"] = normalized_steps[:default_steps]
+    result["goal"] = "privilege_escalation"
+    return result
+
+
+def _validate_scenario(result: dict) -> None:
+    _validate(result)
+    if result.get("goal") not in (None, "privilege_escalation"):
+        raise ValueError("goal은 privilege_escalation이어야 합니다.")
+    for index, step in enumerate(result["steps"], start=1):
+        required_step_keys = {"objective", "expected_signal", "fallback", "impact_scope"}
+        missing = [key for key in required_step_keys if not step.get(key)]
+        if missing:
+            raise ValueError(f"{index}번 step 메타데이터 누락: {missing}")
 
 
 def _call_ollama(model: str, system: str, prompt: str,
@@ -182,49 +328,106 @@ def _call_ollama(model: str, system: str, prompt: str,
     return full_text
 
 
-def _call_groq(api_key: str, model: str, system: str, prompt: str) -> str:
-    from groq import Groq
-    client   = Groq(api_key=api_key)
-    response = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "system", "content": system},
-                  {"role": "user",   "content": prompt}],
-        temperature=0.85,
-        max_tokens=4096,
-        response_format={"type": "json_object"},
-    )
-    return response.choices[0].message.content
+def _call_llm(
+    backend: str,
+    system: str,
+    prompt: str,
+    ollama_host: str,
+    ollama_model: str,
+) -> str:
+    if backend == "ollama":
+        return _call_ollama(ollama_model, system, prompt, host=ollama_host)
+    raise ValueError(f"지원하지 않는 백엔드: {backend}")
 
 
 def generate_scenario(
-    scenario_type: str,
+    attack_hint: str | None,
     num_steps: int,
     target_env: str,
     backend: str = "ollama",
     ollama_host: str = DEFAULT_OLLAMA_HOST,
     ollama_model: str = DEFAULT_MODELS["ollama"],
-    groq_api_key: str | None = None,
+    environment_profile: str = "docker_vulnerable",
+    environment_facts: list[str] | dict[str, Any] | None = None,
+    execution_log: dict[str, Any] | None = None,
     max_retries: int = 3,
 ) -> dict:
     """시나리오 생성 메인 함수. 성공 시 dict 반환."""
-    is_ollama = (backend == "ollama")
-    example   = None if is_ollama else load_one_example()
-    max_techs = 15   if is_ollama else None
+    environment_facts = environment_facts or []
+    docker_exploration = explore_docker_with_llm(
+        llm_call=lambda system, prompt: _call_llm(
+            backend=backend,
+            system=system,
+            prompt=prompt,
+            ollama_host=ollama_host,
+            ollama_model=ollama_model,
+        ),
+        target_env=target_env,
+        environment_profile=environment_profile,
+    )
+
+    example = None
+    max_techs = 15
 
     for attempt in range(1, max_retries + 1):
-        techniques = retrieve_techniques(scenario_type, num_steps, max_total=max_techs)
-        prompt     = build_prompt(techniques, scenario_type, num_steps, target_env, example)
+        techniques = retrieve_techniques(
+            f"{attack_hint or ''} privilege escalation {environment_profile} {target_env}",
+            num_steps,
+            max_total=max_techs,
+        )
+        environment_prompt = build_environment_analysis_prompt(
+            docker_exploration=docker_exploration,
+        )
 
         try:
-            if backend == "ollama":
-                raw = _call_ollama(ollama_model, SYSTEM_PROMPT, prompt, host=ollama_host)
-            elif backend == "groq":
-                raw = _call_groq(groq_api_key, ollama_model, SYSTEM_PROMPT, prompt)
+            env_raw = _call_llm(
+                backend=backend,
+                system=SYSTEM_PROMPT,
+                prompt=environment_prompt,
+                ollama_host=ollama_host,
+                ollama_model=ollama_model,
+            )
+            environment_assessment = _parse_json(env_raw)
+            _validate_environment_assessment(environment_assessment)
+
+            if execution_log:
+                log_prompt = build_log_analysis_prompt(execution_log)
+                log_raw = _call_llm(
+                    backend=backend,
+                    system=SYSTEM_PROMPT,
+                    prompt=log_prompt,
+                    ollama_host=ollama_host,
+                    ollama_model=ollama_model,
+                )
+                log_analysis = _parse_json(log_raw)
+                _validate_log_analysis(log_analysis)
             else:
-                raise ValueError(f"지원하지 않는 백엔드: {backend}")
+                log_analysis = _empty_log_analysis()
+
+            scenario_prompt = build_attack_scenario_prompt(
+                environment_assessment=environment_assessment,
+                log_analysis=log_analysis,
+                techniques=techniques,
+                num_steps=num_steps,
+                target_env=target_env,
+                example=example,
+            )
+            raw = _call_llm(
+                backend=backend,
+                system=SYSTEM_PROMPT,
+                prompt=scenario_prompt,
+                ollama_host=ollama_host,
+                ollama_model=ollama_model,
+            )
 
             result = _parse_json(raw)
-            _validate(result)
+            result = _normalize_steps(result, num_steps)
+            result["environment_assessment"] = environment_assessment
+            result["log_analysis"] = log_analysis
+            result["environment_profile"] = environment_profile
+            result["docker_exploration"] = docker_exploration
+            result["goal"] = "privilege_escalation"
+            _validate_scenario(result)
             return result
 
         except Exception as e:
