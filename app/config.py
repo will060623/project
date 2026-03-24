@@ -1,4 +1,5 @@
 """앱 전역 설정."""
+import os
 from pathlib import Path
 
 # ── 경로 ─────────────────────────────────────────────────────────────────────
@@ -14,8 +15,15 @@ DB_CONFIG = {
 }
 
 # ── Ollama ────────────────────────────────────────────────────────────────────
-OLLAMA_HOST  = "http://223.195.58.36:11434"
-OLLAMA_MODEL = "qwen2.5:14b"
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://192.168.0.23:11434")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:9b")
+
+# ── 실행 백엔드 ───────────────────────────────────────────────────────────────
+EXECUTION_BACKEND = os.getenv("EXECUTION_BACKEND", "local").strip().lower()
+EXECUTION_SERVICE_URL = os.getenv(
+    "EXECUTION_SERVICE_URL",
+    "http://127.0.0.1:5001",
+).rstrip("/")
 
 # ── 앱 ───────────────────────────────────────────────────────────────────────
 API_HOST = "0.0.0.0"
