@@ -49,6 +49,17 @@ textarea { resize: vertical; min-height: 60px; }
                border: 1px solid #388bfd; margin-top: 6px; }
 .btn-outline:hover:not(:disabled) { background: #1f2937; }
 
+.helper-text { font-size: 0.76rem; color: #8b949e; line-height: 1.5; margin-top: 8px; }
+.status-line { font-size: 0.8rem; color: #8b949e; margin-top: 10px; line-height: 1.5; }
+.control-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.round-stack { display: grid; gap: 14px; }
+.round-card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; }
+.round-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.round-title { font-size: 0.95rem; font-weight: 600; color: #f0f6fc; }
+.round-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.round-desc { font-size: 0.82rem; color: #8b949e; line-height: 1.5; margin-bottom: 12px; }
+.round-section-title { font-size: 0.78rem; color: #8b949e; text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 8px; }
+
 .scenario-item {
   padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 0.82rem;
   border: 1px solid transparent; margin-bottom: 4px; line-height: 1.4;
@@ -149,9 +160,9 @@ textarea { resize: vertical; min-height: 60px; }
 <div class="layout">
   <!-- 사이드바 -->
   <div class="sidebar">
-    <!-- STEP 1: 입력 -->
+    <!-- 자동 캠페인 입력 -->
     <div class="sidebar-section">
-      <h3>STEP 1 — 시나리오 생성</h3>
+      <h3>자동 캠페인 설정</h3>
 
       <label>공격 유형</label>
       <input id="attack-type" type="text" placeholder="예: Ransomware, APT, Supply Chain..." value="Web Application Exploit and Data Exfiltration">
@@ -169,21 +180,28 @@ textarea { resize: vertical; min-height: 60px; }
       <label>LLM 백엔드</label>
       <select id="backend">
         <option value="ollama" selected>Ollama (로컬)</option>
-        <option value="groq">Groq API</option>
       </select>
 
       <label>Ollama 호스트</label>
       <input id="ollama-host" type="text" value="http://223.195.58.36:11434">
 
       <label>Ollama 모델</label>
-      <input id="ollama-model" type="text" value="qwen2.5:14b">
+      <input id="ollama-model" type="text" value="qwen3.5:9b">
 
-      <div id="groq-key-row" style="display:none">
-        <label>Groq API Key</label>
-        <input id="groq-key" type="password" placeholder="gsk_...">
+      <label>자동 반복 횟수 (최대 5회)</label>
+      <select id="campaign-rounds">
+        <option value="1">1회</option>
+        <option value="2">2회</option>
+        <option value="3" selected>3회</option>
+        <option value="5">5회</option>
+      </select>
+
+      <div class="control-row">
+        <button class="btn btn-primary" id="btn-generate">자동 캠페인 시작</button>
+        <button class="btn btn-outline" id="btn-stop-campaign" disabled>중지</button>
       </div>
-
-      <button class="btn btn-primary" id="btn-generate">시나리오 생성</button>
+      <div class="status-line" id="campaign-status-text">대기 중. 시작하면 생성 후 자동 실행을 반복합니다.</div>
+      <div class="helper-text">한 번 시작하면 `시나리오 생성 → 실행 → 실행 결과 반영 → 다음 시나리오 생성` 순서를 자동 반복하며, 권한상승이 확인되면 즉시 종료합니다. 반복 상한은 5회입니다.</div>
     </div>
 
     <!-- 시나리오 목록 -->
@@ -199,6 +217,7 @@ textarea { resize: vertical; min-height: 60px; }
       <div class="tab active" data-tab="preview">미리보기</div>
       <div class="tab" data-tab="execution">실행 로그</div>
       <div class="tab" data-tab="result">결과</div>
+      <div class="tab" data-tab="campaign">라운드 기록</div>
       <div class="tab" data-tab="history">실행 이력</div>
     </div>
 
@@ -219,11 +238,8 @@ textarea { resize: vertical; min-height: 60px; }
           <div style="display:flex; gap:8px; margin-bottom:12px;">
             <span class="badge" id="preview-steps-badge"></span>
             <span class="badge" id="preview-mapped-badge"></span>
+            <span class="badge" id="preview-loop-badge">캠페인 대기</span>
           </div>
-          <!-- STEP 4: 실행 승인 버튼 -->
-          <button class="btn btn-danger" id="btn-execute" style="max-width:200px;" disabled>
-            실행 승인 (STEP 4)
-          </button>
         </div>
 
         <div class="card">
@@ -247,7 +263,7 @@ textarea { resize: vertical; min-height: 60px; }
     <div class="panel" id="tab-execution">
       <div class="card">
         <h4>실시간 실행 로그 <span id="exec-status-badge"></span></h4>
-        <div class="log-box" id="log-box">실행을 승인하면 로그가 여기에 스트리밍됩니다.</div>
+        <div class="log-box" id="log-box">자동 캠페인을 시작하면 생성과 실행 로그가 여기에 순차적으로 기록됩니다.</div>
       </div>
     </div>
 
@@ -281,6 +297,16 @@ textarea { resize: vertical; min-height: 60px; }
     </div>
 
     <!-- 이력 탭 -->
+    <div class="panel" id="tab-campaign">
+      <div id="campaign-empty" class="card" style="text-align:center; padding:40px; color:#8b949e;">
+        자동 캠페인을 시작하면 라운드별 시나리오와 실행 결과가 여기에 누적됩니다.
+      </div>
+      <div id="campaign-content" style="display:none">
+        <div class="round-stack" id="campaign-round-list"></div>
+      </div>
+    </div>
+
+    <!-- 이력 탭 -->
     <div class="panel" id="tab-history">
       <div class="card">
         <h4>실행 이력</h4>
@@ -304,6 +330,14 @@ const API = '';  // 같은 오리진
 // ── 상태 ─────────────────────────────────────────────────────────────
 let currentScenarioId = null;
 let currentRunId      = null;
+let campaignState = {
+  running: false,
+  stopRequested: false,
+  totalRounds: 0,
+  completedRounds: 0,
+  activeEventSource: null,
+  roundRecords: [],
+};
 
 // ── 유틸 ─────────────────────────────────────────────────────────────
 function toast(msg, dur = 3000) {
@@ -320,10 +354,153 @@ function switchTab(name) {
 
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
 
-// LLM 백엔드 선택
-document.getElementById('backend').addEventListener('change', e => {
-  document.getElementById('groq-key-row').style.display = e.target.value === 'groq' ? 'block' : 'none';
-});
+function appendLog(html) {
+  const logBox = document.getElementById('log-box');
+  logBox.innerHTML += html + '\n';
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function setCampaignStatus(text, badgeText = null) {
+  document.getElementById('campaign-status-text').textContent = text;
+  if (badgeText !== null) {
+    document.getElementById('preview-loop-badge').textContent = badgeText;
+  }
+}
+
+function setCampaignControls(running) {
+  campaignState.running = running;
+  document.getElementById('btn-generate').disabled = running;
+  document.getElementById('btn-stop-campaign').disabled = !running;
+  document.getElementById('attack-type').disabled = running;
+  document.getElementById('target-os').disabled = running;
+  document.getElementById('num-steps').disabled = running;
+  document.getElementById('backend').disabled = running;
+  document.getElementById('ollama-host').disabled = running;
+  document.getElementById('ollama-model').disabled = running;
+  document.getElementById('campaign-rounds').disabled = running;
+}
+
+function resetExecutionView() {
+  document.getElementById('exec-status-badge').innerHTML = '';
+  document.getElementById('log-box').innerHTML = '자동 캠페인을 시작하면 생성과 실행 로그가 여기에 순차적으로 기록됩니다.';
+}
+
+function upsertRoundRecord(round, patch) {
+  const existing = campaignState.roundRecords.find(item => item.round === round);
+  if (existing) {
+    Object.assign(existing, patch);
+  } else {
+    campaignState.roundRecords.push({ round, ...patch });
+    campaignState.roundRecords.sort((a, b) => a.round - b.round);
+  }
+}
+
+function renderCampaignRounds() {
+  const emptyEl = document.getElementById('campaign-empty');
+  const contentEl = document.getElementById('campaign-content');
+  const listEl = document.getElementById('campaign-round-list');
+
+  if (!campaignState.roundRecords.length) {
+    emptyEl.style.display = 'block';
+    contentEl.style.display = 'none';
+    listEl.innerHTML = '';
+    return;
+  }
+
+  emptyEl.style.display = 'none';
+  contentEl.style.display = 'block';
+  listEl.innerHTML = campaignState.roundRecords.map(record => {
+    const summary = record.summary || {};
+    const results = record.results || [];
+    const steps = record.steps || [];
+    const roundStatus = record.goalAchieved
+      ? '<span class="status-badge status-success">목표 달성</span>'
+      : results.length
+        ? '<span class="status-badge status-running">실행 완료</span>'
+        : '<span class="status-badge status-skip">생성 완료</span>';
+
+    const stepRows = steps.length
+      ? steps.map(step => {
+          const tech = typeof step.technique === 'object' ? step.technique.id || '' : step.technique || '';
+          const techParts = tech.split(' - ');
+          const techId = techParts[0] || tech || '-';
+          const techName = techParts[1] || '';
+          return `<tr>
+            <td>${escapeHtml(step.step)}</td>
+            <td><span class="tactic-tag">${escapeHtml(step.tactic || step.phase || '')}</span></td>
+            <td><span class="tech-id">${escapeHtml(techId)}</span>${techName ? `<br><small style="color:#8b949e">${escapeHtml(techName)}</small>` : ''}</td>
+            <td style="color:#8b949e">${escapeHtml(step.description || '')}</td>
+          </tr>`;
+        }).join('')
+      : '<tr><td colspan="4" style="color:#8b949e;text-align:center;padding:16px;">생성된 공격 단계가 아직 없습니다.</td></tr>';
+
+    const resultRows = results.length
+      ? results.map(result => {
+          const statusClass = {success:'status-success', failure:'status-failure',
+                               dry_run:'status-dryrun', skipped:'status-skip',
+                               timeout:'status-failure'}[result.status] || 'status-skip';
+          return `<tr>
+            <td>${escapeHtml(result.step_ref || '-')}</td>
+            <td><span class="tech-id">${escapeHtml(result.technique_id || '-')}</span></td>
+            <td><span class="status-badge ${statusClass}">${escapeHtml(result.status || '-')}</span></td>
+            <td>${escapeHtml(result.duration_ms ?? '-')}ms</td>
+            <td style="font-family:monospace;font-size:0.76rem;color:#8b949e;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml((result.command || '-').slice(0, 80))}</td>
+          </tr>`;
+        }).join('')
+      : '<tr><td colspan="5" style="color:#8b949e;text-align:center;padding:16px;">실행 결과가 아직 없습니다.</td></tr>';
+
+    return `
+      <div class="round-card">
+        <div class="round-head">
+          <div class="round-title">라운드 ${record.round}: ${escapeHtml(record.scenario_name || record.scenario_id || '시나리오 생성 중')}</div>
+          ${roundStatus}
+        </div>
+        <div class="round-meta">
+          <span class="badge">${escapeHtml((steps.length || 0).toString())} 스텝</span>
+          <span class="badge">매핑 ${escapeHtml((record.mapped_steps || 0).toString())}</span>
+          <span class="badge">성공 ${escapeHtml((summary.success ?? '-').toString())}</span>
+          <span class="badge">실패 ${escapeHtml((summary.failure ?? '-').toString())}</span>
+          <span class="badge">건너뜀 ${escapeHtml((summary.skipped ?? '-').toString())}</span>
+        </div>
+        <div class="round-desc">${escapeHtml(record.description || '')}</div>
+
+        <div class="round-section-title">생성된 공격 단계</div>
+        <table class="step-table">
+          <thead>
+            <tr><th>#</th><th>전술</th><th>기법</th><th>설명</th></tr>
+          </thead>
+          <tbody>${stepRows}</tbody>
+        </table>
+
+        <div class="round-section-title">실행 결과</div>
+        <table class="step-table">
+          <thead>
+            <tr><th>스텝</th><th>기법</th><th>상태</th><th>실행시간</th><th>명령어</th></tr>
+          </thead>
+          <tbody>${resultRows}</tbody>
+        </table>
+      </div>
+    `;
+  }).join('');
+}
+
+function privilegeEscalationConfirmed(results) {
+  const privilegedSignal = /\buid=0\b|\beuid=0\b|\bgid=0\b|(^|\s)root($|\s)|user=root/i;
+  return (results || []).some(result => {
+    if (result?.status !== 'success') return false;
+    const output = `${result.stdout || ''}\n${result.stderr || ''}`.trim();
+    return privilegedSignal.test(output);
+  });
+}
 
 // ── API 헬스체크 ──────────────────────────────────────────────────────
 async function checkHealth() {
@@ -356,7 +533,12 @@ async function loadScenarioList() {
 
 // ── 시나리오 상세 로드 ────────────────────────────────────────────────
 async function loadScenario(id) {
+  if (campaignState.running) {
+    toast('자동 캠페인 실행 중에는 시나리오를 수동 선택할 수 없습니다.');
+    return;
+  }
   currentScenarioId = id;
+  currentRunId = null;
   switchTab('preview');
   document.getElementById('preview-empty').style.display   = 'none';
   document.getElementById('preview-loading').style.display = 'none';
@@ -389,7 +571,6 @@ function renderPreview(data) {
   document.getElementById('preview-desc').textContent = data.description || '';
   document.getElementById('preview-steps-badge').textContent  = `${data.steps?.length || 0} 스텝`;
   document.getElementById('preview-mapped-badge').textContent = `매핑됨 ${data.mapped_steps || 0}`;
-  document.getElementById('btn-execute').disabled = false;
 
   const tbody = document.getElementById('step-rows');
   tbody.innerHTML = (data.steps || []).map(s => {
@@ -406,135 +587,226 @@ function renderPreview(data) {
   }).join('');
 }
 
-// ── STEP 1+2: 시나리오 생성 ───────────────────────────────────────────
-document.getElementById('btn-generate').addEventListener('click', async () => {
-  const btn = document.getElementById('btn-generate');
-  btn.disabled = true;
-  btn.textContent = '생성 중...';
-
-  document.getElementById('preview-empty').style.display   = 'none';
-  document.getElementById('preview-content').style.display = 'none';
-  document.getElementById('preview-loading').style.display = 'flex';
-  switchTab('preview');
-
-  const payload = {
+function buildGeneratePayload(continueFromScenarioId) {
+  return {
     attack_type:  document.getElementById('attack-type').value.trim(),
     target_os:    document.getElementById('target-os').value.trim(),
     num_steps:    parseInt(document.getElementById('num-steps').value),
     backend:      document.getElementById('backend').value,
     ollama_host:  document.getElementById('ollama-host').value.trim(),
     ollama_model: document.getElementById('ollama-model').value.trim(),
-    groq_api_key: document.getElementById('groq-key').value.trim() || null,
+    continue_from_scenario_id: continueFromScenarioId,
   };
+}
+
+async function generateScenarioRound(continueFromScenarioId, round, totalRounds) {
+  document.getElementById('preview-empty').style.display   = 'none';
+  document.getElementById('preview-content').style.display = 'none';
+  document.getElementById('preview-loading').style.display = 'flex';
+  switchTab('preview');
+  setCampaignStatus(`라운드 ${round}/${totalRounds}: 환경 분석과 시나리오 생성 중입니다.`, `생성 ${round}/${totalRounds}`);
+  appendLog(`<span class="log-step">=== 라운드 ${round}/${totalRounds} 시나리오 생성 ===</span>`);
+
+  const r = await fetch(`${API}/api/generate`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(buildGeneratePayload(continueFromScenarioId)),
+  });
+  if (!r.ok) {
+    const err = await r.json();
+    throw new Error(err.detail || '생성 실패');
+  }
+  const data = await r.json();
+  document.getElementById('preview-loading').style.display = 'none';
+  document.getElementById('preview-content').style.display = 'block';
+  renderPreview(data);
+  upsertRoundRecord(round, {
+    round,
+    scenario_id: data.scenario_id,
+    scenario_name: data.scenario_name,
+    description: data.description,
+    steps: data.steps || [],
+    mapped_steps: data.mapped_steps || 0,
+    playbook_steps: data.playbook_steps || 0,
+  });
+  renderCampaignRounds();
+  await loadScenarioList();
+  appendLog(`<span class="log-success">생성 완료: ${escapeHtml(data.scenario_name || data.scenario_id)}</span>`);
+  return data;
+}
+
+async function executeScenarioRound(scenarioId, round, totalRounds) {
+  if (!scenarioId) throw new Error('실행할 시나리오가 없습니다.');
+  switchTab('execution');
+  setCampaignStatus(`라운드 ${round}/${totalRounds}: 생성된 시나리오를 자동 실행 중입니다.`, `실행 ${round}/${totalRounds}`);
+  document.getElementById('exec-status-badge').innerHTML = '<span class="status-badge status-running">실행중</span>';
+  appendLog(`<span class="log-step">=== 라운드 ${round}/${totalRounds} 실행 시작 ===</span>`);
+
+  const r = await fetch(`${API}/api/execute`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({scenario_id: scenarioId}),
+  });
+  if (!r.ok) {
+    const e = await r.json();
+    throw new Error(e.detail || '실행 시작 실패');
+  }
+  const j = await r.json();
+  const runId = j.run_id;
+  currentRunId = runId;
+
+  return new Promise((resolve, reject) => {
+    const evtSrc = new EventSource(`${API}/api/execute/${runId}/stream`);
+    campaignState.activeEventSource = evtSrc;
+
+    evtSrc.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+
+      if (ev.type === 'start') {
+        appendLog(`<span class="log-start">▶ ${escapeHtml(ev.message)}</span>`);
+
+      } else if (ev.type === 'step_start') {
+        appendLog(`<span class="log-step">━━ [${escapeHtml(ev.step_ref)}] ${escapeHtml(ev.technique_id)} | ${escapeHtml((ev.safety || '').toUpperCase())}</span>`);
+        appendLog(`<span class="log-info">   CMD: ${escapeHtml((ev.command || '(없음)').slice(0, 120))}</span>`);
+
+      } else if (ev.type === 'step_result') {
+        const cls = {success:'log-success', failure:'log-failure', dry_run:'log-dryrun',
+                     skipped:'log-skip', timeout:'log-failure'}[ev.status] || 'log-info';
+        const icon = {success:'✓', failure:'✗', dry_run:'◎', skipped:'○', timeout:'⏱'}[ev.status] || '?';
+        appendLog(`<span class="${cls}">   ${icon} ${escapeHtml((ev.status || '?').toUpperCase())} (${escapeHtml(ev.duration_ms)}ms)</span>`);
+        if (ev.stdout?.trim()) appendLog(`<span class="log-info">   ${escapeHtml(ev.stdout.trim().slice(0, 300))}</span>`);
+        if (ev.stderr?.trim()) appendLog(`<span class="log-failure">   ERR: ${escapeHtml(ev.stderr.trim().slice(0, 200))}</span>`);
+
+      } else if (ev.type === 'done') {
+        const s = ev.summary || {};
+        appendLog(`<span class="log-done">━━ 완료: 성공=${escapeHtml(s.success ?? '-')} 실패=${escapeHtml(s.failure ?? '-')} 건너뜀=${escapeHtml(s.skipped ?? '-')}</span>`);
+        document.getElementById('exec-status-badge').innerHTML =
+          '<span class="status-badge status-success">완료</span>';
+        renderResult(ev.summary, ev.results || []);
+        evtSrc.close();
+        campaignState.activeEventSource = null;
+        upsertRoundRecord(round, {
+          summary: ev.summary || {},
+          results: ev.results || [],
+        });
+        renderCampaignRounds();
+        resolve({ runId, summary: ev.summary || {}, results: ev.results || [] });
+
+      } else if (ev.type === 'abort') {
+        appendLog(`<span class="log-failure">⚠ ${escapeHtml(ev.message)}</span>`);
+
+      } else if (ev.type === 'end') {
+        evtSrc.close();
+        campaignState.activeEventSource = null;
+      }
+    };
+
+    evtSrc.onerror = () => {
+      appendLog('<span class="log-failure">SSE 연결 끊김</span>');
+      document.getElementById('exec-status-badge').innerHTML =
+        '<span class="status-badge status-failure">오류</span>';
+      evtSrc.close();
+      campaignState.activeEventSource = null;
+      reject(new Error('실행 로그 스트리밍이 중단되었습니다.'));
+    };
+  });
+}
+
+async function runCampaignLoop() {
+  const requestedRounds = parseInt(document.getElementById('campaign-rounds').value, 10);
+  const totalRounds = Math.min(5, Math.max(1, Number.isNaN(requestedRounds) ? 1 : requestedRounds));
+  let continueFromScenarioId = null;
+  let goalAchieved = false;
+
+  campaignState.stopRequested = false;
+  campaignState.totalRounds = totalRounds;
+  campaignState.completedRounds = 0;
+  campaignState.roundRecords = [];
+  setCampaignControls(true);
+  document.getElementById('btn-generate').textContent = '자동 캠페인 실행 중...';
+  resetExecutionView();
+  document.getElementById('result-empty').style.display = 'block';
+  document.getElementById('result-content').style.display = 'none';
+  renderCampaignRounds();
 
   try {
-    const r = await fetch(`${API}/api/generate`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(payload),
-    });
-    if (!r.ok) {
-      const err = await r.json();
-      throw new Error(err.detail || '생성 실패');
+    for (let round = 1; round <= totalRounds; round += 1) {
+      if (campaignState.stopRequested) break;
+
+      const generated = await generateScenarioRound(continueFromScenarioId, round, totalRounds);
+      currentScenarioId = generated.scenario_id;
+
+      if (campaignState.stopRequested) break;
+
+      const executed = await executeScenarioRound(generated.scenario_id, round, totalRounds);
+      currentRunId = executed.runId;
+      campaignState.completedRounds = round;
+      continueFromScenarioId = generated.scenario_id;
+      await loadHistory();
+
+      if (privilegeEscalationConfirmed(executed.results)) {
+        goalAchieved = true;
+        upsertRoundRecord(round, { goalAchieved: true });
+        renderCampaignRounds();
+        setCampaignStatus(
+          `라운드 ${round}/${totalRounds}에서 권한상승이 확인되어 자동 캠페인을 종료합니다.`,
+          '목표 달성'
+        );
+        appendLog('<span class="log-success">권한상승 신호가 확인되어 다음 라운드 없이 자동 종료합니다.</span>');
+        toast('권한상승이 확인되어 자동 캠페인을 종료합니다.');
+        break;
+      }
+
+      if (campaignState.stopRequested) break;
     }
-    const data = await r.json();
-    document.getElementById('preview-loading').style.display = 'none';
-    document.getElementById('preview-content').style.display = 'block';
-    renderPreview(data);
-    loadScenarioList();
-    toast('시나리오 생성 완료!');
-  } catch(e) {
+
+    if (campaignState.stopRequested) {
+      setCampaignStatus(
+        `중지 요청이 반영되었습니다. ${campaignState.completedRounds}/${campaignState.totalRounds} 라운드를 마쳤습니다.`,
+        '중지됨'
+      );
+      appendLog('<span class="log-info">자동 캠페인이 사용자 요청으로 중지되었습니다.</span>');
+      toast('자동 캠페인을 중지했습니다.');
+    } else if (goalAchieved) {
+      appendLog('<span class="log-done">자동 캠페인이 목표를 달성하여 조기 종료되었습니다.</span>');
+    } else {
+      setCampaignStatus(
+        `자동 캠페인이 종료되었습니다. 권한상승 신호 없이 ${campaignState.completedRounds}/${campaignState.totalRounds} 라운드를 모두 사용했습니다.`,
+        '완료'
+      );
+      appendLog('<span class="log-done">자동 캠페인이 최대 반복 횟수에 도달했습니다.</span>');
+      toast('자동 캠페인이 최대 반복 횟수까지 진행되었습니다.');
+    }
+  } catch (e) {
     document.getElementById('preview-loading').style.display = 'none';
     document.getElementById('preview-empty').style.display   = 'block';
     document.getElementById('preview-empty').textContent     = '오류: ' + e.message;
+    setCampaignStatus(`오류로 자동 캠페인이 중단되었습니다: ${e.message}`, '오류');
+    appendLog(`<span class="log-failure">자동 캠페인 중단: ${escapeHtml(e.message)}</span>`);
     toast('오류: ' + e.message, 5000);
   } finally {
-    btn.disabled = false;
-    btn.textContent = '시나리오 생성';
+    if (campaignState.activeEventSource) {
+      campaignState.activeEventSource.close();
+      campaignState.activeEventSource = null;
+    }
+    setCampaignControls(false);
+    campaignState.stopRequested = false;
+    document.getElementById('btn-generate').textContent = '자동 캠페인 시작';
+    document.getElementById('preview-loading').style.display = 'none';
   }
+}
+
+// ── 자동 캠페인 시작/중지 ────────────────────────────────────────────
+document.getElementById('btn-generate').addEventListener('click', () => {
+  if (campaignState.running) return;
+  runCampaignLoop();
 });
 
-// ── STEP 4: 실행 승인 + SSE 스트리밍 ────────────────────────────────
-document.getElementById('btn-execute').addEventListener('click', async () => {
-  if (!currentScenarioId) { toast('시나리오를 선택하세요'); return; }
-
-  const btn = document.getElementById('btn-execute');
-  btn.disabled = true;
-  btn.textContent = '실행 중...';
-
-  switchTab('execution');
-  const logBox = document.getElementById('log-box');
-  logBox.innerHTML = '';
-  document.getElementById('exec-status-badge').innerHTML = '<span class="status-badge status-running">실행중</span>';
-
-  // STEP 4: run_id 발급
-  let runId;
-  try {
-    const r = await fetch(`${API}/api/execute`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({scenario_id: currentScenarioId}),
-    });
-    if (!r.ok) { const e = await r.json(); throw new Error(e.detail); }
-    const j = await r.json();
-    runId = j.run_id;
-    currentRunId = runId;
-  } catch(e) {
-    toast('실행 시작 실패: ' + e.message, 5000);
-    btn.disabled = false; btn.textContent = '실행 승인 (STEP 4)';
-    return;
-  }
-
-  // SSE 스트림
-  const evtSrc = new EventSource(`${API}/api/execute/${runId}/stream`);
-
-  function appendLog(html) {
-    logBox.innerHTML += html + '\n';
-    logBox.scrollTop = logBox.scrollHeight;
-  }
-
-  evtSrc.onmessage = (e) => {
-    const ev = JSON.parse(e.data);
-
-    if (ev.type === 'start') {
-      appendLog(`<span class="log-start">▶ ${ev.message}</span>`);
-
-    } else if (ev.type === 'step_start') {
-      appendLog(`<span class="log-step">━━ [${ev.step_ref}] ${ev.technique_id} | ${ev.safety?.toUpperCase()}</span>`);
-      appendLog(`<span class="log-info">   CMD: ${ev.command?.slice(0,120) || '(없음)'}</span>`);
-
-    } else if (ev.type === 'step_result') {
-      const cls = {success:'log-success', failure:'log-failure', dry_run:'log-dryrun',
-                   skipped:'log-skip', timeout:'log-failure'}[ev.status] || 'log-info';
-      const icon = {success:'✓', failure:'✗', dry_run:'◎', skipped:'○', timeout:'⏱'}[ev.status] || '?';
-      appendLog(`<span class="${cls}">   ${icon} ${ev.status.toUpperCase()} (${ev.duration_ms}ms)</span>`);
-      if (ev.stdout?.trim()) appendLog(`<span class="log-info">   ${ev.stdout.trim().slice(0,300)}</span>`);
-      if (ev.stderr?.trim()) appendLog(`<span class="log-failure">   ERR: ${ev.stderr.trim().slice(0,200)}</span>`);
-
-    } else if (ev.type === 'done') {
-      const s = ev.summary || {};
-      appendLog(`<span class="log-done">━━ 완료: 성공=${s.success} 실패=${s.failure} 건너뜀=${s.skipped}</span>`);
-      document.getElementById('exec-status-badge').innerHTML =
-        '<span class="status-badge status-success">완료</span>';
-      renderResult(ev.summary, ev.results || []);
-      evtSrc.close();
-      btn.disabled = false; btn.textContent = '실행 승인 (STEP 4)';
-
-    } else if (ev.type === 'abort') {
-      appendLog(`<span class="log-failure">⚠ ${ev.message}</span>`);
-
-    } else if (ev.type === 'end') {
-      evtSrc.close();
-    }
-  };
-
-  evtSrc.onerror = () => {
-    appendLog('<span class="log-failure">SSE 연결 끊김</span>');
-    document.getElementById('exec-status-badge').innerHTML =
-      '<span class="status-badge status-failure">오류</span>';
-    evtSrc.close();
-    btn.disabled = false; btn.textContent = '실행 승인 (STEP 4)';
-  };
+document.getElementById('btn-stop-campaign').addEventListener('click', () => {
+  if (!campaignState.running) return;
+  campaignState.stopRequested = true;
+  setCampaignStatus('중지 요청을 받았습니다. 현재 생성 또는 실행이 끝나면 루프를 멈춥니다.', '중지 요청');
+  toast('현재 라운드 완료 후 자동 캠페인을 중지합니다.');
 });
 
 // ── STEP 5: 결과 렌더 ────────────────────────────────────────────────
